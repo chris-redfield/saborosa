@@ -62,6 +62,7 @@ kbd{font:inherit;color:#fff;background:#3b2a60;padding:1px 4px;border-radius:3px
 <dt><kbd>J</kbd></dt><dd>Shoot: hold to jump, release at the top. Defense: jump / block</dd>
 <dt><kbd>K</kbd></dt><dd>Pass. Defense: steal</dd>
 <dt><kbd>L</kbd> / <kbd>Shift</kbd></dt><dd>Turbo. Turbo + shoot near rim = dunk. Turbo + K = shove</dd>
+<dt><kbd>O</kbd></dt><dd>Show / hide the court lines</dd>
 </dl></div>
 <div class="card"><h2>Player 2</h2><dl>
 <dt><kbd>Arrows</kbd></dt><dd>Move</dd>
@@ -160,6 +161,9 @@ function onKey(code){
   if(['Enter','Space','KeyJ'].includes(code))startGame(menuSel+1);
  }else if(scene==='over'){if(['Enter','Space','KeyJ'].includes(code))toTitle()}
  else if(scene==='play'&&(code==='KeyP'||code==='Escape'))paused=!paused;
+ // ⚠️ NOT inside the scene chain above -- the markings are worth toggling while
+ // paused too, which is when you are actually looking at the floor.
+ if(code==='KeyO'){courtLines=!courtLines;say(courtLines?'COURT LINES ON':'COURT LINES OFF','#7de0ff',8,.9)}
 }
 function menuTap(){if(scene==='title')startGame(1);else if(scene==='over')toTitle();else if(paused)paused=false}
 function toTitle(){scene='title';mode=0;P.forEach(p=>p.ctrl=-1);SC=[0,0];tipoff(0)}
@@ -248,7 +252,26 @@ function passTo(p,q){
 function steal(p){
  if(p.cd>0)return;p.cd=.45;p.swipe=.2;p.swipeKind='swipe';
  const o=ball.owner;if(!o||o.team===p.team||o.inb>0||dist2(o,p)>38)return;
- if(Math.random()<.24){Object.assign(ball,{owner:null,st:'loose',y:30,vx:(p.x-o.x)*2,vz:(p.z-o.z)*2,vy:120});sayAt(p,'STOLEN!','#7de0ff');SFX.steal()}
+ /* ⚠️ THE STEAL GIVES THE BALL TO THE THIEF. It used to pop it LOOSE, and the
+    victim re-collected it ON THE SAME FRAME, every single time -- measured, 9
+    successful steals out of 29 valid attempts and the roach had it back on the
+    next frame in all 9. It looked exactly like "I can never steal".
+
+    Three things lined up to do it. The loose ball kept the VICTIM's position,
+    because this assignment never set `ball.x/z` and updBall parks a held ball at
+    `o.x+o.face*10`. It left at `(p.x-o.x)*2`, which from a legal steal distance
+    of ~30px is only ~60 px/s -- about one pixel before the pickup check further
+    down the same `simulate()` tick. And the pickup radius is `12+p.h*.08`, which
+    for a roach (h 101) is 20px, so the ball had not even left the victim's hands.
+
+    ⚠️ WHY SHOVE ALWAYS WORKED AND THIS NEVER DID, which is the tell: `shove`
+    knocks the victim `down`, and the pickup loop skips players with `down>0`.
+    Nothing made a steal victim ineligible, so the ball simply came home.
+
+    Handing possession over is what the codebase already does for the other way of
+    winning a ball -- a picked-off pass calls `give`. Lower .24 if 24% a swipe
+    turns out to be too generous now that it actually pays out. */
+ if(Math.random()<.24){give(p);sayAt(p,'STOLEN!','#7de0ff');SFX.steal()}
 }
 function shove(p){
  if(p.cd>0||(p.turbo<15&&!p.fire))return;p.cd=.8;p.swipe=.25;p.swipeKind='shove';if(!p.fire)p.turbo-=15;
@@ -660,16 +683,27 @@ function drivePlate(){
 }
 // STAGE_VIDEO: video plate behind the hoops. STAGE_WHITE: plain white. Both false: the arena art.
 const STAGE_VIDEO=true,STAGE_WHITE=true;
+// The court markings over the footage. COURT_LINE is the line colour; COURT_PAINT
+// is how much of the filled keys/centre circle comes with them (0 = lines only).
+const COURT_LINE='#efe6f6',COURT_PAINT=0;
+// The markings are a VIEW option, not a fixed part of the stage: over footage some
+// people want the court read clearly and some want the plate clean. O toggles it
+// (L is turbo).
+let courtLines=true;
 plate.style.display=STAGE_VIDEO?'':'none';
 function drawCourt(){
- // ⚠️ WITH THE PLATE ON, THIS PAINTS NOTHING ONCE THE FOOTAGE IS UP. The plate is
- // the layer BEHIND this canvas, so any fill here would simply hide it. The one
- // exception is the wait for the first frame: fill white then, or the players
- // would stand on the black of #screen until the clip arrives.
+ /* ⚠️ WITH THE PLATE ON, NOTHING MAY BE *FILLED* HERE -- the footage is the layer
+    BEHIND this canvas, so a fill would simply hide it. The one exception is the
+    wait for the first frame: fill white then, or the players would stand on the
+    black of #screen until the clip arrives.
+    The LINE WORK is a different matter and is drawn in every case: it is what
+    makes the ground read as a court rather than as a photograph the players
+    happen to be standing on. */
  if(STAGE_VIDEO){
   if(!plate.videoWidth){ctx.fillStyle='#fff';ctx.fillRect(-10,-10,W+20,H+20)}
-  drivePlate();return}
- if(STAGE_WHITE){ctx.fillStyle='#fff';ctx.fillRect(-10,-10,W+20,H+20);return}
+  drivePlate();if(courtLines){drawCourtPaint(COURT_PAINT);drawCourtLines()}return}
+ if(STAGE_WHITE){ctx.fillStyle='#fff';ctx.fillRect(-10,-10,W+20,H+20);
+  if(courtLines){drawCourtPaint(COURT_PAINT);drawCourtLines()}return}
  const ox=-Math.round((cam.x-222)*.4),bob=cheer>0?-(Math.floor(time*12)%2):0;
  ctx.drawImage(crowd,ox,bob);
  if(Math.random()<.35){ctx.fillStyle='#fff';ctx.fillRect(Math.random()*W|0,Math.random()*70|0,2,2)}
@@ -682,19 +716,55 @@ function drawCourt(){
  ctx.strokeStyle='rgba(95,42,10,.3)';ctx.lineWidth=1;
  for(let z=20,r=0;z<500;z+=20,r++){path([[0,z],[940,z]]);ctx.stroke();
   for(let x=(r%3)*45;x<940;x+=135){path([[x,z-20],[x,z]]);ctx.stroke()}}
- // paint
+ drawCourtPaint(1);
+ drawCourtLines();
+}
+
+/* THE PAINTED KEYS AND THE CENTRE CIRCLE -- the only part of the old arena floor
+   that is a FILL rather than a line, which is why it takes an alpha. On the
+   painted arena it is solid (the wooden floor is underneath it anyway); over the
+   footage a solid block reads as a sticker laid on the desert, so COURT_PAINT
+   decides how much of it survives. 0 is lines only. */
+function drawCourtPaint(a){
+ if(!(a>0))return;
+ ctx.save();ctx.globalAlpha=a;
  [[0,'#3b2d8f',1],[940,'#8f1f6a',-1]].forEach(([bx,col,d])=>{
   ctx.fillStyle=col;path([[bx,170],[bx+d*190,170],[bx+d*190,330],[bx,330]]);ctx.fill();
   path(arcPts(bx+d*190,250,60,0,Math.PI*2));ctx.fill()});
  ctx.fillStyle='#8f1f6a';path(arcPts(470,250,60,0,Math.PI*2));ctx.fill();
- ctx.strokeStyle='#efe6f6';
+ ctx.restore();
+}
+
+/* THE COURT LINES, unchanged from the painted-arena version (hoop-jam.html):
+   boundary, half-way line, centre circle, both keys and both three-point arcs.
+   They were never deleted -- drawCourt returned early once the plate went in, so
+   this code simply stopped being reached.
+
+   ⚠️ lineWidth IS SET HERE and was not in the original. It used to be left over
+   from the floorboard loop a few lines above, which no longer runs on the video
+   path -- so without this the lines inherit whatever the last caller set. */
+function drawCourtLines(){
+ ctx.save();
+ ctx.strokeStyle=COURT_LINE;ctx.lineWidth=1;
  path([[0,0],[940,0],[940,500],[0,500],[0,0]]);ctx.stroke();
  path([[470,0],[470,500]]);ctx.stroke();
  path(arcPts(470,250,60,0,Math.PI*2));ctx.stroke();
  HOOPS.forEach(h=>{const d=h.x<470?1:-1,bx=d>0?0:940;
   path([[bx,170],[bx+d*190,170],[bx+d*190,330],[bx,330]]);ctx.stroke();
   path(arcPts(bx+d*190,250,60,0,Math.PI*2));ctx.stroke();
-  path([[bx,13],...arcPts(h.x,h.z,THREE,-Math.PI/2*d,Math.PI/2*d).map(([x,z])=>d>0?[x,z]:[x,z]),[bx,487]]);ctx.stroke()});
+  /* ⚠️ THE THREE-POINT ARC MUST BULGE TOWARDS CENTRE COURT, and on the right-hand
+     hoop it did not -- it swung out past the baseline off the right of the court,
+     with a stray diagonal closing it. The old angles were `-PI/2*d` to `PI/2*d`,
+     which for d=-1 is PI/2 down to -PI/2: a different DIRECTION of travel, but it
+     still sweeps through angle 0, and angle 0 is +x for either hoop. Mirroring the
+     sweep needs the arc to pass through PI, not through 0. (The `.map()` that used
+     to sit here returned its input unchanged in both branches -- someone meant to
+     mirror it there and the no-op hid the bug.)
+     So: start at the baseline corner nearest z=13 and sweep a half turn inward --
+     through 0 for the left hoop, through PI for the right. */
+  const a0=d>0?-Math.PI/2:Math.PI*1.5;
+  path([[bx,13],...arcPts(h.x,h.z,THREE,a0,a0+d*Math.PI),[bx,487]]);ctx.stroke()});
+ ctx.restore();
 }
 function drawHoop(h){
  const d=h.x<470?1:-1,px=h.x-d*62,bx=h.x-d*14;
