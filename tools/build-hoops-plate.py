@@ -103,13 +103,51 @@ import os
 import subprocess
 import tempfile
 
+import io
+import json
+import re
+import sys
+
 import numpy as np
 from PIL import Image
 
-SRC = 'assets-v2/beatemup-dungeon/desert-plate.mp4'
-OUT = os.environ.get('HOOPS_OUT', 'assets-v2/hoops-dungeon/hoops-plate.mp4')
+OUT_FMT = 'assets-v2/hoops-dungeon/hoops-plate%d.mp4'
+RAW_FMT = 'assets-v2/hoops-dungeon/hoops-plate%d-raw.mp4'
+JS_OUT = 'assets-v2/hoops-dungeon/hoops-plates.js'
 
-# The window, in SOURCE frame numbers, inclusive. Picked by searching the steady
+# ⚠️ EVERY PLATE GOES THROUGH THIS SAME PIPELINE, and the reason there is a table
+# rather than a second tool is that each stage needs its OWN measured LUT. The
+# clips differ in length, in frame rate and in how fast the shot travels, so a
+# LUT built for one plate drives another at the wrong speed. There is no shared
+# "px per second" to lean on -- see the module docstring.
+#
+# ⚠️ PLATES 2-4 ARRIVED AS RAW EXPORTS AND ALL THREE HAD A DEAD HEAD -- the exact
+# fault this tool was written to catch. Measured on arrival (2026-12-03):
+#
+#   plate2  220 frames, pan +531 px, 55 stalled frames from 0
+#   plate3  219 frames, pan +425 px, 44 stalled from 0, and 2 BACKWARD steps at
+#           196-197 (the shot settling at the end)
+#   plate4  202 frames, pan +572 px, 44 stalled from 0
+#
+# They also shipped with ONE keyframe each and `moov` at the END of the file,
+# which is unseekable over http (see the faststart note below). So they are
+# sources, not plates, however they are named.
+#
+# `window` is inclusive, in SOURCE frame numbers, and for 2-4 it is the longest
+# run the shot travels at >= 2 px/frame, found by search rather than by eye.
+# `src` is resolved against RAW_FMT when it is None: the raw file the user
+# dropped in is MOVED to `-raw` on first run and read from there afterwards, so
+# re-running is idempotent and nothing the user supplied is overwritten.
+PLATES = [
+    {'n': 1, 'src': 'assets-v2/beatemup-dungeon/desert-plate.mp4',
+     'window': (41, 170)},
+    {'n': 2, 'src': None, 'window': (41, 201)},
+    {'n': 3, 'src': None, 'window': (16, 190)},
+    {'n': 4, 'src': None, 'window': (25, 182)},
+]
+
+# PLATE 1's window, kept here with its reasoning; the table above carries it.
+# In SOURCE frame numbers, inclusive. Picked by searching the steady
 # region for the stretch with the smallest step deviation (std 0.77 px/frame
 # here, against 3..9 across the whole shot). It clears the dead head (0..14) and
 # the acceleration ramp (15..26) with room to spare, and ends far from the
@@ -120,9 +158,9 @@ OUT = os.environ.get('HOOPS_OUT', 'assets-v2/hoops-dungeon/hoops-plate.mp4')
 # game clamps it to the pan the clip actually holds, so the extra 39% is the room
 # to turn it up to ~0.55 without re-running this tool. It costs ~500 KB of the
 # file; shorten the window if that matters more than the knob.
-FRAME_A, FRAME_B = 41, 170
+# (the numbers live in PLATES; this line is the record of where they came from)
 
-W, H = 848, 478       # the source's own size; nothing is resampled here
+W, H = 848, 478       # every plate's own size; nothing is resampled here
 # ⚠️ LOWERING THIS DOES NOT FIX A PAN TO THE LEFT. It is the obvious lever and
 # it was measured and REJECTED on 2026-12-03, so do not spend the file size again.
 #
@@ -211,7 +249,7 @@ def pan(path, w=None):
     return np.array(off)
 
 
-def check_window(off):
+def check_window(off, FRAME_A, FRAME_B):
     """⚠️ THE GUARD THAT KEEPS THE STATIC HEAD OUT. The window must contain no
     frame where the shot has effectively stopped -- that is the whole bug. A
     stalled frame inside the window means some stretch of the court maps onto
@@ -230,10 +268,39 @@ def check_window(off):
             f'middle of the shot.')
 
 
-def main():
+def resolve_src(e):
+    """Where this plate's SOURCE is, moving a raw drop-in out of the way once.
+
+    ⚠️ THE OUTPUT AND THE DROP-IN SHARE A NAME. Plates 2-4 were handed over as
+    `hoops-plateN.mp4` -- the name the GAME loads -- but they are raw exports.
+    Encoding over them in place would destroy the only copy of the source, and
+    re-running would then re-cut an already-cut file with a window meant for the
+    original. So the raw is moved to `-raw` the first time and read from there
+    forever after. Idempotent, and nothing handed over is lost.
+    """
+    if e['src']:
+        return e['src']
+    raw, out = RAW_FMT % e['n'], OUT_FMT % e['n']
+    if os.path.exists(raw):
+        return raw
+    if not os.path.exists(out):
+        raise SystemExit(f'missing both {raw} and {out}')
+    print(f'  moving the raw drop-in aside: {out} -> {raw}')
+    os.rename(out, raw)
+    return raw
+
+
+def build(e):
+    SRC, OUT = resolve_src(e), OUT_FMT % e['n']
+    FRAME_A, FRAME_B = e['window']
     if not os.path.exists(SRC):
         raise SystemExit(f'missing {SRC}')
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    # probe() returns one LINE per stream, and csv puts both fields on it
+    sw, sh = (int(v) for v in probe(SRC, 'stream=width,height')[0].split(','))
+    if (sw, sh) != (W, H):
+        raise SystemExit(f'{SRC} is {sw}x{sh}, not {W}x{H}: nothing here '
+                         f'resamples, so the plates would not share a framing')
 
     print(f'measuring {SRC} ...')
     src_off = pan(SRC)
@@ -242,7 +309,7 @@ def main():
     print(f'  {len(src_off)} frames, total pan {src_off[-1]:.0f} px')
     print(f'  ⚠️ dead head: frames 0..{head - 1} move < 2 px/frame '
           f'(this is what broke the first cut)')
-    check_window(src_off)
+    check_window(src_off, FRAME_A, FRAME_B)
 
     fps_num, fps_den = probe(SRC, 'stream=r_frame_rate')[0].split('/')
     fps = float(fps_num) / float(fps_den)
@@ -316,10 +383,45 @@ def main():
     print(f'\n{OUT}  {out_dur:.3f}s at {W}x{H}, crf {CRF}, keyframe every '
           f'{KEYINT}, {mb:.2f} MB')
 
-    print('\n--- paste into hoops-dungeon/index.html (replace both lines) ---')
-    print(f'const PLATE_PAN={total * GAME_W / W:.1f};')
-    print(f'const PLATE_LUT=[{",".join(str(v) for v in lut_ms)}];')
-    print('--- end ---')
+    return {'n': e['n'], 'pan': round(total * GAME_W / W, 1), 'lut': lut_ms,
+            'seconds': round(out_dur, 3), 'mb': round(mb, 2)}
+
+
+def main():
+    want = [int(a) for a in sys.argv[1:] if a.isdigit()]
+    todo = [e for e in PLATES if not want or e['n'] in want]
+    built = {}
+    # Anything not rebuilt this run keeps the numbers already in the generated
+    # file, so building one plate does not blank the other three.
+    if os.path.exists(JS_OUT):
+        prev = io.open(JS_OUT, encoding='utf-8').read()
+        m = re.search(r'const PLATE_BUILD=(\{.*?\});', prev, re.S)
+        if m:
+            built = {int(k): v for k, v in json.loads(m.group(1)).items()}
+    for e in todo:
+        print(f'\n===== plate {e["n"]} =====')
+        r = build(e)
+        built[e['n']] = r
+
+    ns = sorted(built)
+    if ns != [p['n'] for p in PLATES]:
+        print(f'\n⚠️ only plates {ns} have been built; the game expects '
+              f'{[p["n"] for p in PLATES]}. Run with no arguments to do them all.')
+    with io.open(JS_OUT, 'w', encoding='utf-8') as fh:
+        fh.write('// generated by tools/build-hoops-plate.py -- do not hand-edit\n')
+        fh.write('// one entry per stage; a LUT is NOT transferable between clips\n')
+        fh.write('const PLATE_SRC=[' + ','.join(
+            "'../assets-v2/hoops-dungeon/hoops-plate%d.mp4'" % n for n in ns) + '];\n')
+        fh.write('const PLATE_PAN=[' + ','.join(
+            str(built[n]['pan']) for n in ns) + '];\n')
+        fh.write('const PLATE_LUT=[' + ','.join(
+            '[' + ','.join(str(v) for v in built[n]['lut']) + ']' for n in ns) + '];\n')
+        fh.write('const PLATE_BUILD=' + json.dumps(built, separators=(',', ':')) + ';\n')
+    print(f'\nwrote {JS_OUT}')
+    for n in ns:
+        b = built[n]
+        print(f'  plate{n}  pan {b["pan"]:6.1f} game px   {b["seconds"]:.3f}s '
+              f'  {b["mb"]:.2f} MB')
 
 
 if __name__ == '__main__':
