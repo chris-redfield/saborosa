@@ -78,6 +78,30 @@ const W=400,H=225,CL=940,CD=500,FAR=94,NEAR=208;
 const HOOPS=[{x:52,z:250},{x:888,z:250}];
 const ATT=[1,0];                 // team -> index of hoop it attacks
 const RIM_Y=100,THREE=237,G=900,QLEN=120,OTLEN=60,RUN=170,TURBO=255;
+/* ⚠️ WHY WALKING UP AND DOWN THE COURT FELT SO SLOW, and it was not the speed --
+   it was the PROJECTION, which the speed then made worse. 500 units of court
+   depth are squeezed into NEAR-FAR = 114 screen px, so one world unit of z is
+   worth 114/500 = .228 screen px, while one world unit of x is worth sc(z) ~ .70
+   at mid court. Depth is already THREE TIMES less productive per unit travelled.
+   The old z multiplier of .8 then cut it again: vertical motion arrived on screen
+   at .228*.8/.70 = .26 of the horizontal rate -- a quarter speed, which is what
+   it felt like.
+   MOVE_Z is now set from that arithmetic rather than picked: .6*.70/.228 = 1.85
+   puts vertical travel at 60% of horizontal AS SEEN, which keeps depth the
+   slower axis (it should be) without it feeling like wading. Raise toward 3.07
+   for parity, drop toward .8 for the old feel. */
+const MOVE_Z=1.85;
+/* WORLD PX PER UNIT OF `anim`, and the one knob for how fast everyone's legs go.
+   The gait is driven by DISTANCE, not by a clock, which is what stops feet
+   skating when a player speeds up -- so this is really "how far you travel per
+   step". The run cycle, the body hop and the arm sway all read off `anim`, so
+   they stay in step with each other when it moves.
+   ⚠️ 16 WAS TOO QUICK AND IT WAS QUICK FOR EVERY CHARACTER -- all four share a
+   6-frame cycle at runRate 1.3, so at RUN (170 px/s) the cycle played 2.3x a
+   second, flipping frames at 13.8fps. 24 puts that at 1.5x a second and 9.2fps,
+   which is where a six-frame walk tends to sit. Raise it further to slow them
+   down more. */
+const GAIT_PX=24;
 const TEAMS=[
  {name:'COCONUTS',jersey:'#c9b98f',short:'#c9b98f',trim:'#ffe14a',hud:'#ffe14a'},
  {name:'BARATAS',jersey:'#e85a50',short:'#e85a50',trim:'#c9b98f',hud:'#ff6a5a'}];
@@ -148,7 +172,14 @@ const mateOf=p=>P.find(q=>q.team===p.team&&q!==p);
 const opps=p=>P.filter(q=>q.team!==p.team);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const rnd=(a,b)=>a+Math.random()*(b-a);
-function sc(z){return .5+.4*(z/CD)}
+/* THE FAKE PERSPECTIVE: how much a sprite grows from the back of the court to
+   the front. PERSP_SPAN is the WHOLE range and PERSP_MID is the size at half
+   court, so the span is purely "how much does size change" and changing it does
+   NOT make everyone bigger or smaller -- mid court stays exactly where it was.
+   Asked for 2026-12-02: vary 30% less, because the near end was reading
+   unrealistically big. .40 -> .28, so the ends move from .50/.90 to .56/.84. */
+const PERSP_MID=.7,PERSP_SPAN=.28;
+function sc(z){return PERSP_MID-PERSP_SPAN/2+PERSP_SPAN*(z/CD)}
 function proj(x,y,z){const s=sc(z);return[W/2+(x-cam.x)*s,FAR+(z/CD)*(NEAR-FAR)-y*s,s]}
 function say(s,col='#ffd23f',size=16,life=1.4){texts.push({s,col,size,life,t:0})}
 function sayAt(p,s,col='#fff'){texts.push({s,col,size:8,life:.9,t:0,world:true,x:p.x,y:p.y+95,z:p.z})}
@@ -367,11 +398,11 @@ function updPlayer(p,dt){
  if(p.st==='run'){
   let {mx,mz}=inp;const m=Math.hypot(mx,mz);if(m>1){mx/=m;mz/=m}
   const tb=inp.turbo&&m>.1&&(p.turbo>0||p.fire),spd=p.inb>0?0:tb?TURBO:RUN;
-  p.vx+=(mx*spd-p.vx)*Math.min(1,dt*12);p.vz+=(mz*spd*.8-p.vz)*Math.min(1,dt*12);
+   p.vx+=(mx*spd-p.vx)*Math.min(1,dt*12);p.vz+=(mz*spd*MOVE_Z-p.vz)*Math.min(1,dt*12);
   if(tb&&!p.fire)p.turbo=Math.max(0,p.turbo-40*dt);else p.turbo=Math.min(100,p.turbo+(m>.1?10:18)*dt);
   if(Math.abs(p.vx)>12)p.face=Math.sign(p.vx);
   else if(ball.owner===p)p.face=dirT(p.team);
-  p.anim+=dt*Math.hypot(p.vx,p.vz)/16;
+   p.anim+=dt*Math.hypot(p.vx,p.vz)/GAIT_PX;
   p.x+=p.vx*dt;p.z+=p.vz*dt;
  }else if(p.st==='jump'||p.st==='jumpshot'){
   p.vy-=G*dt;p.y+=p.vy*dt;p.x+=p.vx*dt;p.z+=p.vz*dt;
@@ -547,7 +578,14 @@ function arcPts(cx,cz,r,a0,a1,n=28){const o=[];for(let i=0;i<=n;i++){const a=a0+
    PLATE_PAN and PLATE_LUT back here. They are MEASURED OFF THE FILE, and a stale
    pair desyncs the backdrop from the floor in front of it. */
 const CAM_MIN=222,CAM_MAX=718;          // cam.x is clamped to this; one full sweep
-const PLATE_PARALLAX=.40;               // share of the court's motion the desert takes
+/* ⚠️ .55 USES 100% OF THE CLIP -- this is the headroom the window was cut with,
+   and raising it needs no rebuild. Asked for 2026-12-02 ("the video moves a few
+   frames only"): at .40 a full camera sweep spent only 73% of the footage, so
+   about 1.1s of pan was sitting there unused. Drop it back to .40 to undo.
+   ⚠️ IT IS NOT THE ONLY REASON THE BACKDROP CAN LOOK LAZY. The camera is clamped
+   to 222..718, so running around mid-court moves it very little, and PLATE_SLACK
+   deliberately eats the first 16px of any camera move. Neither is this knob. */
+const PLATE_PARALLAX=.55;
 const PLATE_PAN=271.7;                  // logical px of pan the clip carries  (MEASURED)
 const PLATE_LUT=[0,38,75,113,150,188,226,263,301,338,368,398,428,458,485,510,535,565,595,625,660,698,735,773,811,848,891,932,969,999,1030,1060,1090,1120,1148,1173,1198,1227,1257,1287,1320,1358,1396,1443,1487,1532,1582,1632,1682,1733,1780,1818,1855,1889,1919,1947,1972,2002,2032,2058,2084,2109,2134,2159,2184,2209,2234,2259,2286,2316,2347,2377,2415,2453,2490,2528,2565,2603,2641,2678,2716,2753,2791,2829,2866,2904,2942,2978,3008,3038,3069,3099,3129,3159,3189,3219,3249,3279,3309,3339,3369,3399,3430,3464,3501,3539,3577,3614,3652,3689,3727,3765,3802,3840,3877,3908,3938,3968,3998,4028,4058,4088,4118,4148,4178,4208,4238,4274,4312];
 const plate=document.getElementById('plate');
@@ -599,8 +637,52 @@ const PLATE_RESYNC=.4,   // seconds out of step before it seeks instead of track
                          // at the beat 'em up's 1.2, with an identical mean play
                          // rate, and it recovers from a camera jump ~3x sooner.
       PLATE_MAXRATE=8,   // ceiling on playbackRate when the camera snaps
-      PLATE_DEAD=.034;   // one frame of the clip: inside this it is in sync, so HOLD
-let plateWant=null,plateClock=0,plateShook=false;
+      PLATE_DEAD=.034,   // one frame of the clip: inside this it is in sync, so HOLD
+      /* ⚠️ THE TWO KNOBS THAT STOP THE PLATE SHIVERING, and the reason they exist
+         is that THIS camera is nothing like the beat 'em up's. That one walks a
+         player forward and reverses rarely and deliberately. This one eases toward
+         `owner.x + face*40` -- so it re-aims every time possession changes and
+         every time the carrier turns around, and it JITTERS. The plate followed
+         every wobble: measured over 20s of real play, 131 BACKWARD steps, 6.5
+         seeks/s, and the element reporting `seeking` 21% of the time. A video
+         cannot play backwards, so each of those wobbles cost a seek, and a desert
+         changing direction six times a second reads as the picture gagging.
+
+         PLATE_SLACK is the slack the plate's own camera carries: it follows
+         `cam.x` exactly, except that it never needs to move until `cam.x` has got
+         more than this far away. A wobble smaller than the slack moves the plate
+         NOT AT ALL, while any sustained pan drags it along at full speed behind a
+         fixed offset. That bounded offset is the whole reason it is a slack band
+         and not a low-pass: ⚠️ A LOW-PASS WAS TRIED FIRST AND ITS LAG IS
+         PROPORTIONAL TO CAMERA SPEED, so the one case that matters most -- the
+         camera snapping across the court on a turnover -- is the case it lags
+         worst. In a step test it already showed 0.196s of drift and one sample
+         where the backdrop barely moved. Slack costs at most PLATE_SLACK camera
+         px, whatever the speed.
+
+         PLATE_BACKDEAD is the hysteresis that turns what survives into a HOLD
+         rather than a seek: the shot may sit this far ahead of the camera before
+         paying for a trip backwards. ONE VIDEO FRAME, which is the principled
+         value -- the element cannot show less than a frame, so seeking for less
+         buys a decode and no new picture.
+
+         ⚠️ A WIDER DEADBAND TRADES ONE ARTIFACT FOR A WORSE ONE, and both were
+         measured rather than guessed. At .10 the seek count is lovely (1.9/s) and
+         the plate FREEZES FOR UP TO 570ms DURING A REAL PAN AND THEN SNAPS: 29-41
+         jumps of more than 2.5 video frames in a single tick, against zero here.
+         A shot that shivers is bad; a shot that stops dead and then lurches is
+         what someone actually notices.
+
+         ⚠️ AND A SHORT MEASUREMENT PICKED THE WRONG ONE. Over 16s, FOLLOW 2.2 /
+         BACKDEAD .067 looked best on every count. Over 30s it produced 5-9 of
+         those snaps per run while these values produced none, twice. The game is
+         stochastic -- do not re-tune this pair on one short run.
+
+         Both numbers were swept against 30s of real play; see the table in the
+         reply that set them. Measure before moving either. */
+      PLATE_SLACK=16,
+      PLATE_BACKDEAD=.034;
+let plateWant=null,plateClock=0,plateShook=false,plateCam=null;
 // NAMED FOR WHAT IT DOES: it drives the element, it does not draw anything.
 function drivePlate(){
  // Wall-clock dt, not the loop's: render() runs while the game is PAUSED, and
@@ -608,7 +690,12 @@ function drivePlate(){
  const now=performance.now(),dt=plateClock?Math.min(.1,(now-plateClock)/1000):0;plateClock=now;
  const dur=plate.duration;
  if(plate.videoWidth&&isFinite(dur)&&dur>0){
-  const u=clamp((cam.x-CAM_MIN)/(CAM_MAX-CAM_MIN),0,1);
+  /* THE PLATE FOLLOWS ITS OWN, CALMER CAMERA -- see PLATE_SLACK. The court is
+     still drawn against the real `cam.x`; only the footage uses this one, because
+     only the footage pays for a direction change. */
+  if(plateCam==null)plateCam=cam.x;
+  plateCam=clamp(plateCam,cam.x-PLATE_SLACK,cam.x+PLATE_SLACK);
+  const u=clamp((plateCam-CAM_MIN)/(CAM_MAX-CAM_MIN),0,1);
   // Held a hair short of the end: running past it pauses on a black frame in
   // some browsers.
   const want=Math.max(0,Math.min(dur-.05,plateTime(u)));
@@ -654,13 +741,14 @@ function drivePlate(){
       forever chasing a difference the element cannot express. */
    if(!plate.paused)plate.pause();
    if(Math.abs(err)>PLATE_DEAD/2&&!plate.seeking){try{plate.currentTime=want}catch(e){}}
-  }else if(demand<-.02){
+  }else if(demand<-.02&&err<-PLATE_BACKDEAD){
    /* GOING BACKWARDS, WHICH A VIDEO CANNOT PLAY. No browser implements a
       negative playbackRate, so the only way back is a SEEK, and a seek decodes
       from the previous keyframe -- which is what the clip's GOP 6 is a budget
       for: a step back decodes at most six frames. THE COURT REVERSES ON EVERY
       CHANGE OF POSSESSION, so this is the common path here, not the rare one it
-      is in the beat 'em up. Still one seek at a time. */
+      is in the beat 'em up -- which is why it is gated on PLATE_BACKDEAD above and
+      not merely on the camera moving left. Still one seek at a time. */
    if(!plate.paused)plate.pause();
    if(!plate.seeking){try{plate.currentTime=want}catch(e){}}
   }else if(demand>.02){
