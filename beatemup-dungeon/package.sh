@@ -57,9 +57,12 @@ cp "$here/src/"*.js "$dist/src/"
 # src/*.js that nobody added to that list is copied into the build and never
 # loaded — which shows up as "X is not defined" at boot and looks nothing like a
 # packaging problem. Checked here because this is the last moment it is cheap.
+# The name pattern MUST allow digits: it read '[a-z-]+' until 2026-11-02, so
+# `level3` could not match and the check reported the one file it could not
+# see as NOT LOADED -- a false alarm that blocks the build outright.
 echo "==> checking every src/*.js is in index.html's loader"
 missing_scripts=0
-listed="$(grep -oE "'[a-z-]+'" "$here/index.html" | tr -d "'" | tr '\n' ' ')"
+listed="$(grep -oE "'[a-z0-9-]+'" "$here/index.html" | tr -d "'" | tr '\n' ' ')"
 for f in "$here/src/"*.js; do
   b="$(basename "$f" .js)"
   case " $listed " in
