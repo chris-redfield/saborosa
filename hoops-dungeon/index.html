@@ -44,7 +44,7 @@ header p{margin:6px 0 0;color:var(--mute);font-size:10px}
        cannot be constructed. See keepPlateFrame.
    ⚠️ AND IT IS NOT A GAG FIX. The kept frame turns "black" into "hold"; it
    does nothing about a seek that stalls, which reads as freeze-then-jump either
-   way. The gag lives in the CAMERA (see PLATE_SLACK), not here.
+   way. The gag lived in the CAMERA, and is fixed there (see CAM_DEAD).
 
    #plate itself stays in the document, 2px and invisible: it is the decoder. A
    `display:none` video is not reliably decoded, and a full-size one would pay
@@ -305,9 +305,54 @@ function passTo(p,q){
  const b=ball;Object.assign(b,{owner:null,st:'pass',passer:p,target:q,x:p.x+p.face*10,y:p.y+50,z:p.z,pt:0});
  b.tried=new Set();SFX.pass();p.ai.hold=0;p.swipe=.15;p.swipeKind='swipe';
 }
+/* IS THIS PLAYER OFF THE GROUND? Shared so the steal rule and the drawing cannot
+   disagree about it -- `render` already uses this exact test to pick the air
+   frames, and a rule that says "not while airborne" has to mean the same thing
+   the picture does. */
+function airborne(p){return p.y>2||['jumpshot','jump','dunk','hang'].includes(p.st)}
+/* What a swipe at nothing costs. Short enough that arriving a frame late does not
+   cost the steal, long enough that the swipe animation can finish and the button
+   cannot be held down for a steal every frame. */
+const WHIFF_CD=.16;
 function steal(p){
- if(p.cd>0)return;p.cd=.45;p.swipe=.2;p.swipeKind='swipe';
- const o=ball.owner;if(!o||o.team===p.team||o.inb>0||dist2(o,p)>38)return;
+ if(p.cd>0)return;
+ const o=ball.owner;
+ /* ⚠️ VALIDATE BEFORE CHARGING THE COOLDOWN. This used to set `p.cd=.45` on its
+    FIRST LINE and only then check whether there was anything to swipe at, and that
+    one ordering was the whole of "I can never steal from the cockroaches".
+
+    Measured over 40s of real play, a human running at the carrier and mashing
+    PASS: 98 calls, 88 of them REJECTED ON COOLDOWN, 7 valid attempts, 1 steal --
+    1.5 steals/min. The roaches over the same 40s: 26 calls, 17 valid, 4 steals --
+    6.0 steals/min. FOUR TIMES the human's rate with a THIRD of the button presses.
+
+    ⚠️ AND THE REASON IS NOT THAT THE AI CHEATS -- it calls this same function
+    with the same .24. It gates on `dist2(p,man)<36` BEFORE calling, so it only
+    ever spends an attempt it can win. A human cannot see 38px. They press while
+    closing, the first press lands out of range, charges the full cooldown, and the
+    next 0.45s -- which is exactly when they arrive -- is swallowed. Mashing was
+    actively PUNISHED, and the player is only within range 8% of ticks to begin
+    with, so there was almost nothing left to spend.
+
+    A whiff still costs WHIFF_CD and still plays the swipe, because a button that
+    does nothing visible reads as a dropped input. It just no longer eats the
+    attempt that would have worked. */
+ if(!o||o.team===p.team||o.inb>0||dist2(o,p)>38){
+  p.cd=WHIFF_CD;p.swipe=.2;p.swipeKind='swipe';return}
+ /* ⚠️ THE BALL CANNOT BE TAKEN OUT OF THE AIR. Nothing here used to check the
+    victim's state, so a roach standing flat on the floor could swipe the ball off
+    a player at the top of a jump shot -- 59 times out of 60 in a rigged test.
+
+    ⚠️ WORSE THAN LOSING THE BALL: `release` opens with `if(ball.owner!==p)return`,
+    so the shot then evaporates with no block, no sound and no message. The player
+    sees their jump shot simply not happen.
+
+    Contesting a shot is already a mechanic and it is the FAIR one -- the block in
+    `release` requires the defender to be airborne too (`o.y>15`) and reaching
+    above the shooter. Swiping from the ground was that mechanic without its
+    cost. */
+ if(airborne(o)){p.cd=WHIFF_CD;p.swipe=.2;p.swipeKind='swipe';return}
+ p.cd=.45;p.swipe=.2;p.swipeKind='swipe';
  /* ⚠️ THE STEAL GIVES THE BALL TO THE THIEF. It used to pop it LOOSE, and the
     victim re-collected it ON THE SAME FRAME, every single time -- measured, 9
     successful steals out of 29 valid attempts and the roach had it back on the
@@ -330,10 +375,21 @@ function steal(p){
  if(Math.random()<.24){give(p);sayAt(p,'STOLEN!','#7de0ff');SFX.steal()}
 }
 function shove(p){
- if(p.cd>0||(p.turbo<15&&!p.fire))return;p.cd=.8;p.swipe=.25;p.swipeKind='shove';if(!p.fire)p.turbo-=15;
+ if(p.cd>0||(p.turbo<15&&!p.fire))return;
  let tgt=null,best=40;
- for(const o of opps(p))if(o.down<=0&&o.st!=='dunk'&&o.st!=='hang'&&o.inb<=0){const d=dist2(o,p);if(d<best){best=d;tgt=o}}
- if(!tgt||Math.random()>.75)return;
+ /* ⚠️ `!=='dunk' && !=='hang'` WAS ALREADY TRYING TO SAY "NOT SOMEONE IN THE
+    AIR" AND NAMED ONLY TWO OF THE FOUR AIRBORNE STATES. 'jump' and 'jumpshot'
+    fell through, so a shove could knock a player out of a jump shot, set
+    `down` on a body 300px off the ground, and strip the ball on the way -- the
+    mid-air ball loss again, wearing the other button. `airborne` covers all
+    four and keeps this in step with the steal rule and with the drawing. */
+ for(const o of opps(p))if(o.down<=0&&!airborne(o)&&o.inb<=0){const d=dist2(o,p);if(d<best){best=d;tgt=o}}
+ /* ⚠️ SAME CHARGE-BEFORE-VALIDATE BUG AS steal, and here it also burned 15
+    TURBO on a swing at empty air. Find the target first; pay only if there is one.
+    A miss still plays the shove and costs WHIFF_CD, and costs no turbo. */
+ if(!tgt){p.cd=WHIFF_CD;p.swipe=.25;p.swipeKind='shove';return}
+ p.cd=.8;p.swipe=.25;p.swipeKind='shove';if(!p.fire)p.turbo-=15;
+ if(Math.random()>.75)return;
  const l=best||1;tgt.down=1.1;tgt.st='down';tgt.vx=(tgt.x-p.x)/l*220;tgt.vz=(tgt.z-p.z)/l*180;tgt.vy=0;
  if(ball.owner===tgt)Object.assign(ball,{owner:null,st:'loose',y:40,vy:160,vx:tgt.vx*.6,vz:tgt.vz*.6});
  SFX.shove();shake=.15;
@@ -427,7 +483,7 @@ function updPlayer(p,dt){
   if(tb&&!p.fire)p.turbo=Math.max(0,p.turbo-40*dt);else p.turbo=Math.min(100,p.turbo+(m>.1?10:18)*dt);
   if(Math.abs(p.vx)>12)p.face=Math.sign(p.vx);
   else if(ball.owner===p)p.face=dirT(p.team);
-   p.anim+=dt*Math.hypot(p.vx,p.vz)/GAIT_PX;
+   p.anim+=dt*moveSpeed(p)/GAIT_PX;  // see moveSpeed: NOT the raw vz
   p.x+=p.vx*dt;p.z+=p.vz*dt;
  }else if(p.st==='jump'||p.st==='jumpshot'){
   p.vy-=G*dt;p.y+=p.vy*dt;p.x+=p.vx*dt;p.z+=p.vz*dt;
@@ -516,8 +572,8 @@ function simulate(dt){
    Together they make camera speed equal PLAYER speed while following (the band
    edge is dragged, so the player's screen position does not change), and ZERO the
    instant the player stops. That also means the plate never sees a direction
-   change the player did not actually make -- which is why PLATE_SLACK no longer
-   has to paper over one. */
+   change the player did not actually make, which is what let the plate's shadow
+   camera be deleted outright rather than retuned. */
 const CAM_DEAD=70,
       /* The ONLY thing this ceiling is for is a possession change teleporting the
          target to the far side of the court. It sits just above TURBO (255), so
@@ -550,12 +606,32 @@ const SPR_META={"coco":[[212,2849,100,94,45.5,87.6],[0,2651,103,99,43.4,90.0],[5
 
 const SPR_IMG=new Image();SPR_IMG.src=SPR_SRC;
 // frame indices follow each sheet left to right, top to bottom, starting at 0
+/* THERE IS NO `turbo` ANIMATION AND THERE MUST NOT BE ONE. These are the beat
+   'em up's sheets, so they carry that game's special-move frames (coco 46-47,
+   strong 56-59, the roaches 15-18) -- poses from a fighting game, not a running
+   cycle. A sprint is the SAME run with the legs turning over faster, and `anim`
+   is driven by distance travelled, so the run cycle already speeds up on its own
+   when the player does. Nothing has to select a different set of pictures. */
 const ANIM={
- coco:  {idle:[0,1,2,1],run:[3,4,5,6,7,8],turbo:[46,47],air:[30,31,32,33],dunk:[20],hang:[24],swipe:[18],shove:[27],down:[40,41],flex:[54,55]},
- strong:{idle:[0,1,2,1],run:[3,4,5,6,7,8],turbo:[56,57,58,59],air:[38,39,40,41],dunk:[27],hang:[33],swipe:[25],shove:[32],down:[46,49],flex:[62,63]},
- barata2:{idle:[0,1,2,3,4,5],run:[0,1,2,3,4,5],turbo:[15,16,17,18],air:[11,12],dunk:[13],hang:[11],swipe:[7],shove:[10],down:[14,15],flex:[11,12]},
- barata: {idle:[0,1,2,3,4,5],run:[0,1,2,3,4,5],turbo:[15,16,17,18],air:[11,12],dunk:[13],hang:[11],swipe:[7],shove:[10],down:[14,15],flex:[11,12]}};
+ coco:  {idle:[0,1,2,1],run:[3,4,5,6,7,8],air:[30,31,32,33],dunk:[20],hang:[24],swipe:[18],shove:[27],down:[40,41],flex:[54,55]},
+ strong:{idle:[0,1,2,1],run:[3,4,5,6,7,8],air:[38,39,40,41],dunk:[27],hang:[33],swipe:[25],shove:[32],down:[46,49],flex:[62,63]},
+ barata2:{idle:[0,1,2,3,4,5],run:[0,1,2,3,4,5],air:[11,12],dunk:[13],hang:[11],swipe:[7],shove:[10],down:[14,15],flex:[11,12]},
+ barata: {idle:[0,1,2,3,4,5],run:[0,1,2,3,4,5],air:[11,12],dunk:[13],hang:[11],swipe:[7],shove:[10],down:[14,15],flex:[11,12]}};
 ANIM.barata2.runRate=ANIM.barata.runRate=.8;
+/* HOW FAST IS THIS PLAYER ACTUALLY GOING, for anything that has to look like it.
+   ⚠️ NOT `hypot(p.vx,p.vz)`. `p.vz` is inflated by MOVE_Z (1.85) because one
+   world unit of depth is worth only .228 screen px against x's ~.70, so the raw
+   number says 314 px/s for a player walking straight up the court who is
+   covering LESS ground on screen than one walking sideways at 170.
+
+   ⚠️ THAT ONE MISMATCH WAS BOTH OF THE ANIMATION BUGS. The frame picker tested
+   `hypot > RUN+15` (185) to decide a player was sprinting, so pressing UP or
+   DOWN at a normal walk read as 314 and swapped in the special-move frames --
+   the sprint test was passed by walking in a direction. Dividing the depth
+   component back out makes this exactly `spd` from the movement code (RUN or
+   TURBO) in every direction, so the gait no longer depends on which way the
+   player faces. */
+function moveSpeed(p){return Math.hypot(p.vx,p.vz/MOVE_Z)}
 function spriteFrame(p){
  const A=ANIM[p.sprite],cyc=(a,r)=>a[(Math.floor(time*r)%a.length+a.length)%a.length];
  if(p.down>0)return p.down>.6?A.down[0]:A.down[1];
@@ -563,15 +639,15 @@ function spriteFrame(p){
  if(p.st==='hang')return A.hang[0];
  if(p.st==='jump'||p.st==='jumpshot'||p.y>2)return cyc(A.air,8);
  if(p.swipe>0)return p.swipeKind==='shove'?A.shove[0]:A.swipe[0];
- const spd=Math.hypot(p.vx,p.vz);
- if(spd>20)return spd>RUN+15?cyc(A.turbo,14):A.run[Math.floor(p.anim*(A.runRate||1.3))%A.run.length];
+ // MOVING IS MOVING -- one cycle, whatever the speed and whatever the direction.
+ if(moveSpeed(p)>20)return A.run[Math.floor(p.anim*(A.runRate||1.3))%A.run.length];
  if(p.celebrate>0)return cyc(A.flex,5);
  return cyc(A.idle,6);
 }
 function drawSprite(p,px,py,s){
  if(!SPR_IMG.complete||!SPR_IMG.naturalWidth)return false;
  const[sx,sy,w,h,ax,ay]=SPR_META[p.sprite][spriteFrame(p)],k=SPR_UNIT*s;
- const hop=p.st==='run'&&p.down<=0&&Math.hypot(p.vx,p.vz)>20?Math.abs(Math.sin(p.anim*2))*4*s:0;
+ const hop=p.st==='run'&&p.down<=0&&moveSpeed(p)>20?Math.abs(Math.sin(p.anim*2))*4*s:0;
  ctx.save();ctx.translate(px,py-hop);ctx.scale(p.face,1);ctx.imageSmoothingEnabled=true;
  ctx.drawImage(SPR_IMG,sx,sy,w,h,-ax*k,-ay*k,w*k,h*k);ctx.restore();return true;
 }
@@ -637,15 +713,15 @@ const CAM_MIN=222,CAM_MAX=718;          // cam.x is clamped to this; one full sw
    frames only"): at .40 a full camera sweep spent only 73% of the footage, so
    about 1.1s of pan was sitting there unused. Drop it back to .40 to undo.
    ⚠️ IT IS NOT THE ONLY REASON THE BACKDROP CAN LOOK LAZY. The camera is clamped
-   to 222..718, so running around mid-court moves it very little, and PLATE_SLACK
-   deliberately eats the first 16px of any camera move. Neither is this knob.
+   to 222..718, so running around mid-court moves it very little, and CAM_DEAD
+   deliberately ignores the first 70px the carrier walks. Neither is this knob.
 
    ⚠️ RAISING IT DOES MAKE THE PLATE WORK HARDER -- more shot-time per camera px
    means the reverse hysteresis is crossed sooner -- but that cost could NOT be
    measured above the noise. Six 30s runs of AI play at .40/.47/.55 put the
    snap count at 9,0 / 1,0 / 5,0: the spread between two runs of the SAME value
    is as wide as the spread between values. Do not re-tune this against a couple
-   of runs; see the note on PLATE_SLACK for how that trap already bit once. */
+   of runs -- that trap has bitten three times in this file's history. */
 const PLATE_PARALLAX=.55;
 const PLATE_PAN=271.7;                  // logical px of pan the clip carries  (MEASURED)
 const PLATE_LUT=[0,38,75,113,150,188,226,263,301,338,368,398,428,458,485,510,535,565,595,625,660,698,735,773,811,848,891,932,969,999,1030,1060,1090,1120,1148,1173,1198,1227,1257,1287,1320,1358,1396,1443,1487,1532,1582,1632,1682,1733,1780,1818,1855,1889,1919,1947,1972,2002,2032,2058,2084,2109,2134,2159,2184,2209,2234,2259,2286,2316,2347,2377,2415,2453,2490,2528,2565,2603,2641,2678,2716,2753,2791,2829,2866,2904,2942,2978,3008,3038,3069,3099,3129,3159,3189,3219,3249,3279,3309,3339,3369,3399,3430,3464,3501,3539,3577,3614,3652,3689,3727,3765,3802,3840,3877,3908,3938,3968,3998,4028,4058,4088,4118,4148,4178,4208,4238,4274,4312];
@@ -724,27 +800,27 @@ const PLATE_RESYNC=.4,   // seconds out of step before it seeks instead of track
                          // rate, and it recovers from a camera jump ~3x sooner.
       PLATE_MAXRATE=8,   // ceiling on playbackRate when the camera snaps
       PLATE_DEAD=.034,   // one frame of the clip: inside this it is in sync, so HOLD
-      /* ⚠️ THE TWO KNOBS THAT STOP THE PLATE SHIVERING, and the reason they exist
-         is that THIS camera is nothing like the beat 'em up's. That one walks a
-         player forward and reverses rarely and deliberately. This one eases toward
-         `owner.x + face*40` -- so it re-aims every time possession changes and
-         every time the carrier turns around, and it JITTERS. The plate followed
-         every wobble: measured over 20s of real play, 131 BACKWARD steps, 6.5
-         seeks/s, and the element reporting `seeking` 21% of the time. A video
-         cannot play backwards, so each of those wobbles cost a seek, and a desert
-         changing direction six times a second reads as the picture gagging.
+      /* ⚠️ THERE WAS A PLATE_SLACK HERE AND IT IS GONE. Kept as a warning,
+         because the mistake is easy to repeat.
 
-         PLATE_SLACK is the slack the plate's own camera carries: it follows
-         `cam.x` exactly, except that it never needs to move until `cam.x` has got
-         more than this far away. A wobble smaller than the slack moves the plate
-         NOT AT ALL, while any sustained pan drags it along at full speed behind a
-         fixed offset. That bounded offset is the whole reason it is a slack band
-         and not a low-pass: ⚠️ A LOW-PASS WAS TRIED FIRST AND ITS LAG IS
-         PROPORTIONAL TO CAMERA SPEED, so the one case that matters most -- the
-         camera snapping across the court on a turnover -- is the case it lags
-         worst. In a step test it already showed 0.196s of drift and one sample
-         where the backdrop barely moved. Slack costs at most PLATE_SLACK camera
-         px, whatever the speed.
+         The plate used to follow a SHADOW camera of its own -- `plateCam`, which
+         tracked `cam.x` with a bounded slack band -- because the camera eased
+         toward `owner.x + face*40` and therefore jittered, and the plate paid a
+         seek for every wobble (131 backward steps and 6.5 seeks/s over 20s of
+         play, the element `seeking` 21% of the time). The slack band worked.
+
+         ⚠️ IT WAS ALSO THE WRONG PLACE TO PUT IT. The court lines and the
+         sprites are drawn against the REAL `cam.x`, so a slack band that only the
+         footage honoured meant the backdrop and the court could disagree by up to
+         16px during any pan, and there were two cameras to keep straight. The
+         jitter belonged to `camera()`, and `camera()` is where the deadzone went
+         (CAM_DEAD). One camera, one deadzone, nothing to disagree with.
+
+         ⚠️ THE LESSON IS NOT "SLACK BANDS ARE BAD" -- it is that a derived value
+         misbehaving is a reason to look at what derives it. The beat 'em up never
+         needed a plate-side guard at all, and that is not because its plate driver
+         is cleverer: its camera simply cannot jitter (src/stage.js _followCamera,
+         a 260px deadzone with the step budgeted by distance actually walked).
 
          PLATE_BACKDEAD is the hysteresis that turns what survives into a HOLD
          rather than a seek: the shot may sit this far ahead of the camera before
@@ -766,20 +842,8 @@ const PLATE_RESYNC=.4,   // seconds out of step before it seeks instead of track
 
          Both numbers were swept against 30s of real play; see the table in the
          reply that set them. Measure before moving either. */
-      /* ⚠️ LEFT AT 16 ON PURPOSE, THOUGH THE ARGUMENT ABOVE NO LONGER APPLIES.
-         Everything in that paragraph was about the OLD camera, which eased toward
-         `owner.x + face*40` and jittered. `camera()` now has its own CAM_DEAD
-         deadzone, so cam.x is still while the player is still -- which says the
-         slack should be unnecessary, and all it can cost now is this many px of
-         backdrop lag behind the court drawn over it.
-         ⚠️ BUT THAT IS AN ARGUMENT, NOT A MEASUREMENT. Zeroing it gave 148
-         backsteps in one 30s run, and the historical range at 16 is 8-156 -- so a
-         single run cannot tell the two apart, and this game's run-to-run spread
-         has already fooled me twice. One change at a time: the camera is the fix
-         under test. Sweep this properly (6+ runs) before moving it. */
-      PLATE_SLACK=16,
       PLATE_BACKDEAD=.034;
-let plateWant=null,plateClock=0,plateShook=false,plateCam=null;
+let plateWant=null,plateClock=0,plateShook=false;
 // NAMED FOR WHAT IT DOES: it drives the element, it does not draw anything.
 function drivePlate(){
  // Wall-clock dt, not the loop's: render() runs while the game is PAUSED, and
@@ -787,12 +851,10 @@ function drivePlate(){
  const now=performance.now(),dt=plateClock?Math.min(.1,(now-plateClock)/1000):0;plateClock=now;
  const dur=plate.duration;
  if(plate.videoWidth&&isFinite(dur)&&dur>0){
-  /* THE PLATE FOLLOWS ITS OWN, CALMER CAMERA -- see PLATE_SLACK. The court is
-     still drawn against the real `cam.x`; only the footage uses this one, because
-     only the footage pays for a direction change. */
-  if(plateCam==null)plateCam=cam.x;
-  plateCam=clamp(plateCam,cam.x-PLATE_SLACK,cam.x+PLATE_SLACK);
-  const u=clamp((plateCam-CAM_MIN)/(CAM_MAX-CAM_MIN),0,1);
+  // STRAIGHT OFF THE REAL CAMERA, same number the court lines are drawn against,
+  // so the footage and the markings on it cannot disagree. See above for the
+  // shadow camera this replaced.
+  const u=clamp((cam.x-CAM_MIN)/(CAM_MAX-CAM_MIN),0,1);
   // Held a hair short of the end: running past it pauses on a black frame in
   // some browsers.
   const want=Math.max(0,Math.min(dur-.05,plateTime(u)));
@@ -992,7 +1054,7 @@ function drawPlayer(p){
   R(-22,0,7,5,'#fff');R(-16,0,14,5,p.skin);R(-4,0,10,7,T.short);R(5,0,16,8,T.jersey);R(5,7,16,1,T.trim);R(21,0,9,9,p.skin);R(27,0,3,9,p.hair);
   if((time*6|0)%2)R(18,12,3,3,'#ffd23f');return}
  const air=p.y>2||['jumpshot','dunk','hang','jump'].includes(p.st),armsUp=air,
-  spd=Math.hypot(p.vx,p.vz),sw=air?0:Math.sin(p.anim)*5*Math.min(1,spd/60);
+  spd=moveSpeed(p),sw=air?0:Math.sin(p.anim)*5*Math.min(1,spd/60);  // one speed convention
  // back arm
  if(armsUp)R(-9,50,4,24,p.skin);else R(-11+sw*.6,32,4,18,p.skin);
  if(armsUp)R(-9,50,4,24,dark);else R(-11+sw*.6,32,4,18,dark);
