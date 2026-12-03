@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Cut the hoops court's backdrop out of the desert plate, and MEASURE ITS PAN.
+
+The basketball game (hoops-dungeon/index.html) does what the beat 'em up does:
+the mp4 IS the backdrop, drawn stationary filling the canvas and scrubbed by
+camera position. Walking the ball right winds the shot forward; carrying it
+back winds it back. See beatemup-dungeon/src/backdrop.js `_drawVideo` for the
+drive this game's `drawPlate` is a port of.
+
+Two things make this tool different from tools/build-desert-plate.py, and both
+come from the same fact: THIS GAME'S CAMERA IS BOUNDED. A beat 'em up walks
+forward through a level and the plate is paced against that walk in px/second.
+A court is 496 camera px wide and the camera sweeps back and forth across it
+forever, so the whole shot has to fit inside one sweep, and every part of the
+sweep has to be worth the same amount of pan.
+
+1. ⚠️ THE STATIC HEAD IS THE BUG THIS TOOL EXISTS TO KILL. The first cut of
+   this backdrop was "the first 5 s of desert-plate.mp4", and the shot does not
+   start panning at 0 s -- measured here, frames 0..14 are DEAD STILL and
+   15..26 are the camera accelerating:
+
+       step (src px/frame), frames 0..33
+       0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 2 2 3 3 3 4 4 4 5 6 6 6 6 6 6 6 6
+
+   Map camera position linearly onto that and the first 11% of the court is a
+   backdrop PINNED TO A SINGLE FRAME: the player runs and the desert does not
+   move, then it lurches into motion. There is a matching dead tail (the shot
+   decelerates from frame 747 and stops at 756), so the far end of the court
+   would stick too. The window below is chosen to sit entirely inside the
+   steady middle, and `check_window` FAILS THE BUILD if it does not -- the
+   whole point is that this cannot be reintroduced by nudging a frame number.
+
+2. THE PAN IS NOT UNIFORM EVEN INSIDE THE STEADY STRETCH -- it runs 3 to 6 px
+   a frame. A beat 'em up can absorb that: it paces the plate in px/second and
+   a little drift just means the shot is briefly a few px ahead. A bounded
+   sweep cannot, because the error never gets a chance to wash out -- the same
+   stretch of court always lands on the same wrong part of the shot, so one end
+   of the floor reads slow and the other fast.
+
+   SO THE SYNC HERE IS A CURVE, NOT A NUMBER. This tool measures cumulative pan
+   per frame on the OUTPUT file and emits PLATE_LUT: the time at which the shot
+   has panned each 1/128th of its total travel. The game inverts the camera
+   through that table, so equal camera travel buys equal pan ANYWHERE on the
+   court. `worldPxPerSecond` is the beat 'em up's one-number version of exactly
+   this, and it works there because that shot is paced against an open-ended
+   walk rather than squeezed into a fixed sweep.
+
+   This is why the video is NOT re-timed to a uniform pan: re-timing means
+   resampling frames, which either repeats them (a visible hitch) or drops
+   them. Measuring instead leaves the footage exactly as shot and puts the
+   correction in a lookup table that costs 129 integers.
+
+⚠️ A STITCHED PANORAMA IS NOT AN OPTION HERE AND MUST NOT BE PROPOSED. It is
+cheaper on paper -- one static texture, no per-frame blit, no seeking at all --
+and it was built, tried and REJECTED on the beat 'em up's street
+(tools/build-plate-panorama.py, and the ruling in
+beatemup-dungeon/src/config-notes.md N0037). Flattening the shot bakes the
+grain into the strip so it slides instead of shimmering, and the plate stops
+reading as footage. The plate is the moving footage; that is the point of it.
+
+⚠️ ALL-INTRA IS A TRAP HERE, AND THE FIRST CUT OF THIS TOOL FELL IN IT. The
+reasoning looked airtight: this camera reverses on every change of possession, a
+reverse is a SEEK because no browser implements a negative playbackRate, and a
+seek decodes from the previous keyframe -- so one keyframe per frame makes that
+decode exactly one frame. All true, and all beside the point, because all-intra
+turned out to be both BIGGER and BLURRIER than a short GOP. Measured by SSIM
+against a lossless cut of the same source window, 130 frames at native 848x478:
+
+      GOP 1   crf 22   6197 KB   SSIM 0.944
+      GOP 1   crf 26   3880 KB   SSIM 0.884
+      GOP 3   crf 22   5340 KB   SSIM 0.981
+      GOP 4   crf 20   5167 KB   SSIM 0.988
+      GOP 6   crf 20   4271 KB   SSIM 0.984     <- chosen
+      GOP 6   crf 18   5165 KB   SSIM 0.988
+      GOP 12  crf 22   2665 KB   SSIM 0.983
+
+   At a fixed CRF, x264 gives every I-frame the same quantizer and an all-intra
+   file has nothing else -- while a short GOP spends almost nothing on the P
+   frames of a slow pan and buys fidelity with the savings. So GOP 1 pays twice:
+   more bytes AND a worse picture. GOP 6 is the compromise taken: 0.984 against
+   the source, and a backward step decodes at most six frames -- half the budget
+   the beat 'em up's own reversing street plate ships with (GOP 12).
+
+   ⚠️ READ THAT SSIM AGAINST THE SOURCE, NOT AGAINST A MASTER. The 1920x1080
+   master this shot came from is GONE from the repo; desert-plate.mp4 (crf 32) is
+   all there is, so this tool is a SECOND generation by necessity and 0.984 means
+   "adds almost nothing to what the beat 'em up already ships", not "0.984 of the
+   camera original".
+
+NATIVE RESOLUTION, NOT THE CANVAS SIZE. An earlier cut scaled to 800x450 to sit
+1:1 on hoops-dungeon's 800x450 backing store, which threw away 11% of the width
+before the browser ever saw it. The plate is no longer drawn through the game
+canvas at all -- it is a <video> element behind it, scaled by the compositor --
+so the right size is the source's own 848x478 and the display scale is the
+browser's problem. See the VIDEO STAGE comment in hoops-dungeon/index.html.
+
+Output:
+  assets-v2/hoops-dungeon/hoops-plate.mp4   848x478, GOP 6, crf 20, ~4.3 MB
+  ...and PLATE_PAN + PLATE_LUT printed for pasting into hoops-dungeon/index.html
+"""
+import glob
+import os
+import subprocess
+import tempfile
+
+import numpy as np
+from PIL import Image
+
+SRC = 'assets-v2/beatemup-dungeon/desert-plate.mp4'
+OUT = 'assets-v2/hoops-dungeon/hoops-plate.mp4'
+
+# The window, in SOURCE frame numbers, inclusive. Picked by searching the steady
+# region for the stretch with the smallest step deviation (std 0.77 px/frame
+# here, against 3..9 across the whole shot). It clears the dead head (0..14) and
+# the acceleration ramp (15..26) with room to spare, and ends far from the
+# deceleration at 747.
+#
+# IT IS LONGER THAN PARALLAX 0.40 NEEDS, ON PURPOSE -- it carries 550 px of pan
+# against the 397 that parallax asks for. PLATE_PARALLAX is a taste knob and the
+# game clamps it to the pan the clip actually holds, so the extra 39% is the room
+# to turn it up to ~0.55 without re-running this tool. It costs ~500 KB of the
+# file; shorten the window if that matters more than the knob.
+FRAME_A, FRAME_B = 41, 170
+
+W, H = 848, 478       # the source's own size; nothing is resampled here
+KEYINT = 6            # the reverse-seek budget; see the ladder above
+CRF = 20
+PRESET = 'slow'
+
+# The game's camera, from hoops-dungeon/index.html. Used only to REPORT whether
+# the window carries enough pan for the parallax the game asks for -- the game
+# clamps to whatever the clip actually has, so a short window degrades to a
+# weaker parallax rather than to a stuck backdrop.
+CAM_SPAN = 718 - 222  # cam.x is clamped to this range
+GAME_W = 400          # the logical width the backdrop's pan is expressed in
+PARALLAX = 0.40       # hoops-dungeon PLATE_PARALLAX; a taste knob, see below
+
+LUT_N = 128           # intervals in the emitted table (129 entries)
+
+# ⚠️ NOT WHICHEVER ffmpeg IS FIRST ON PATH. A conda ffmpeg shadows the system one
+# in this project's shells and is built without the encoders wanted here.
+FFMPEG = '/usr/bin/ffmpeg' if os.path.exists('/usr/bin/ffmpeg') else 'ffmpeg'
+FFPROBE = '/usr/bin/ffprobe' if os.path.exists('/usr/bin/ffprobe') else 'ffprobe'
+
+
+def probe(path, entries):
+    out = subprocess.run(
+        [FFPROBE, '-v', 'error', '-show_entries', entries, '-of', 'csv=p=0',
+         path], capture_output=True, text=True, check=True).stdout.strip()
+    return out.splitlines()
+
+
+def duration(path):
+    return float(probe(path, 'format=duration')[0])
+
+
+def pan(path, w=None):
+    """Cumulative rightward pan per frame, in the file's own px, by phase
+    correlation. Same method as tools/build-desert-plate.py."""
+    with tempfile.TemporaryDirectory() as tmp:
+        vf = ['-vf', f'scale={w}:-1'] if w else []
+        subprocess.run([FFMPEG, '-v', 'error', '-i', path, *vf,
+                        os.path.join(tmp, 'f%05d.png'), '-y'], check=True)
+        files = sorted(glob.glob(os.path.join(tmp, 'f*.png')))
+        if not files:
+            raise SystemExit(f'no frames extracted from {path}')
+
+        def gray(p):
+            return np.array(Image.open(p).convert('L'), dtype=float)
+
+        prev, cum, off = gray(files[0]), 0.0, [0.0]
+        for p in files[1:]:
+            cur = gray(p)
+            a, b = np.fft.fft2(prev), np.fft.fft2(cur)
+            r = a * np.conj(b)
+            r /= np.abs(r) + 1e-9
+            c = np.fft.ifft2(r).real
+            _, ix = np.unravel_index(np.argmax(c), c.shape)
+            if ix > c.shape[1] // 2:
+                ix -= c.shape[1]
+            cum += ix
+            off.append(cum)
+            prev = cur
+    return np.array(off)
+
+
+def check_window(off):
+    """⚠️ THE GUARD THAT KEEPS THE STATIC HEAD OUT. The window must contain no
+    frame where the shot has effectively stopped -- that is the whole bug. A
+    stalled frame inside the window means some stretch of the court maps onto
+    no pan at all, which is what the first version of this backdrop did."""
+    step = np.diff(off)
+    win = step[FRAME_A:FRAME_B]
+    stalled = np.nonzero(win < 2)[0]
+    print(f'window frames {FRAME_A}..{FRAME_B}: step min {win.min():.0f}, '
+          f'max {win.max():.0f}, mean {win.mean():.2f}, std {win.std():.2f}')
+    if len(stalled):
+        bad = (stalled + FRAME_A)[:12]
+        raise SystemExit(
+            f'⚠️ the window contains {len(stalled)} stalled frame(s) '
+            f'(step < 2 px) at source frames {bad.tolist()}. That is the '
+            f'static-backdrop bug -- move FRAME_A/FRAME_B into the steady '
+            f'middle of the shot.')
+
+
+def main():
+    if not os.path.exists(SRC):
+        raise SystemExit(f'missing {SRC}')
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+
+    print(f'measuring {SRC} ...')
+    src_off = pan(SRC)
+    src_step = np.diff(src_off)
+    head = int(np.argmax(src_step >= 2))
+    print(f'  {len(src_off)} frames, total pan {src_off[-1]:.0f} px')
+    print(f'  ⚠️ dead head: frames 0..{head - 1} move < 2 px/frame '
+          f'(this is what broke the first cut)')
+    check_window(src_off)
+
+    fps_num, fps_den = probe(SRC, 'stream=r_frame_rate')[0].split('/')
+    fps = float(fps_num) / float(fps_den)
+
+    subprocess.run(
+        [FFMPEG, '-v', 'error', '-i', SRC, '-an',
+         # NO scale filter: the window is taken at the source's native size.
+         '-vf', f"select='between(n\\,{FRAME_A}\\,{FRAME_B})',"
+                f'setpts=N/{fps}/TB',
+         '-vsync', 'cfr', '-r', str(fps),
+         '-c:v', 'libx264', '-crf', str(CRF), '-preset', PRESET,
+         # ⚠️ `-sc_threshold 0` MATTERS. Left on, x264 also places keyframes on
+         # scene cuts, so on filmed footage the spacing becomes whatever the shot
+         # happens to do -- and the guarantee this file exists to make is a
+         # CEILING on how far a backward seek has to decode.
+         '-g', str(KEYINT), '-keyint_min', str(KEYINT), '-sc_threshold', '0',
+         # ⚠️ FASTSTART IS NOT OPTIONAL FOR THIS PLATE, and leaving it off cost a
+         # round of debugging that looked like a logic bug. Without it ffmpeg
+         # writes the `moov` index AFTER the `mdat` payload, so a browser cannot
+         # know where any frame is until it has the whole file -- and until then
+         # `video.seekable` is EMPTY. Every seek then silently lands at 0: the
+         # drive computes a correct target, writes currentTime, and the element
+         # reports 0 back, so the backdrop pins to the first frame and never
+         # moves. The beat 'em up's own plates ship moov-last and get away with
+         # it because they are played forward far more than they are seeked;
+         # this one is seeked on every change of possession.
+         '-movflags', '+faststart',
+         '-pix_fmt', 'yuv420p', OUT, '-y'], check=True)
+
+    with open(OUT, 'rb') as fh:
+        head = fh.read(64)
+    if b'moov' not in head:
+        raise SystemExit('⚠️ moov is not at the front: the plate will not be '
+                         'seekable over http. Is -movflags +faststart set?')
+
+    print(f'measuring {OUT} ...')
+    out_off = pan(OUT)
+    out_dur = duration(OUT)
+    n = len(out_off)
+    total = out_off[-1]
+    if total <= 0:
+        raise SystemExit('the output does not pan at all -- check the window')
+
+    # ⚠️ FORCED MONOTONIC. A couple of frames can measure a px backwards (camera
+    # shake, not travel). The table is INVERTED below, and a non-monotonic curve
+    # inverts to a backdrop that jerks the wrong way for one frame.
+    out_off = np.maximum.accumulate(out_off)
+    total = out_off[-1]
+
+    # Frame k sits at time k/fps in a CFR file. Invert: for each 1/LUT_N of the
+    # total pan, the time at which the shot has travelled that far.
+    times = np.arange(n) / fps
+    want = np.linspace(0, total, LUT_N + 1)
+    lut = np.interp(want, out_off, times)
+    lut_ms = [int(round(v * 1000)) for v in lut]
+
+    need = PARALLAX * CAM_SPAN * W / GAME_W
+    print(f'  {n} frames, {out_dur:.3f}s, pan {total:.0f} px of the {W}-wide '
+          f'picture')
+    print(f'  parallax {PARALLAX} over a {CAM_SPAN}px camera sweep wants '
+          f'{need:.0f} px of pan')
+    if total < need * 0.98:
+        print(f'  ⚠️ the window is SHORT: the game will clamp to '
+              f'{total / (CAM_SPAN * W / GAME_W):.3f} parallax. Widen '
+              f'FRAME_A/FRAME_B or lower PLATE_PARALLAX.')
+    else:
+        print(f'  ok: {total / need * 100:.0f}% of what parallax '
+              f'{PARALLAX} needs')
+
+    mb = os.path.getsize(OUT) / 1048576
+    print(f'\n{OUT}  {out_dur:.3f}s at {W}x{H}, crf {CRF}, keyframe every '
+          f'{KEYINT}, {mb:.2f} MB')
+
+    print('\n--- paste into hoops-dungeon/index.html (replace both lines) ---')
+    print(f'const PLATE_PAN={total * GAME_W / W:.1f};')
+    print(f'const PLATE_LUT=[{",".join(str(v) for v in lut_ms)}];')
+    print('--- end ---')
+
+
+if __name__ == '__main__':
+    main()
