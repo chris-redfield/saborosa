@@ -584,7 +584,14 @@ const CAM_MIN=222,CAM_MAX=718;          // cam.x is clamped to this; one full sw
    about 1.1s of pan was sitting there unused. Drop it back to .40 to undo.
    ⚠️ IT IS NOT THE ONLY REASON THE BACKDROP CAN LOOK LAZY. The camera is clamped
    to 222..718, so running around mid-court moves it very little, and PLATE_SLACK
-   deliberately eats the first 16px of any camera move. Neither is this knob. */
+   deliberately eats the first 16px of any camera move. Neither is this knob.
+
+   ⚠️ RAISING IT DOES MAKE THE PLATE WORK HARDER -- more shot-time per camera px
+   means the reverse hysteresis is crossed sooner -- but that cost could NOT be
+   measured above the noise. Six 30s runs of AI play at .40/.47/.55 put the
+   snap count at 9,0 / 1,0 / 5,0: the spread between two runs of the SAME value
+   is as wide as the spread between values. Do not re-tune this against a couple
+   of runs; see the note on PLATE_SLACK for how that trap already bit once. */
 const PLATE_PARALLAX=.55;
 const PLATE_PAN=271.7;                  // logical px of pan the clip carries  (MEASURED)
 const PLATE_LUT=[0,38,75,113,150,188,226,263,301,338,368,398,428,458,485,510,535,565,595,625,660,698,735,773,811,848,891,932,969,999,1030,1060,1090,1120,1148,1173,1198,1227,1257,1287,1320,1358,1396,1443,1487,1532,1582,1632,1682,1733,1780,1818,1855,1889,1919,1947,1972,2002,2032,2058,2084,2109,2134,2159,2184,2209,2234,2259,2286,2316,2347,2377,2415,2453,2490,2528,2565,2603,2641,2678,2716,2753,2791,2829,2866,2904,2942,2978,3008,3038,3069,3099,3129,3159,3189,3219,3249,3279,3309,3339,3369,3399,3430,3464,3501,3539,3577,3614,3652,3689,3727,3765,3802,3840,3877,3908,3938,3968,3998,4028,4058,4088,4118,4148,4178,4208,4238,4274,4312];
