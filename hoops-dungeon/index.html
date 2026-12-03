@@ -19,16 +19,40 @@ h1{margin:0;font-size:clamp(20px,4vw,34px);color:var(--gold);text-shadow:3px 3px
 header p{margin:6px 0 0;color:var(--mute);font-size:10px}
 #cab{background:linear-gradient(#2e1e4d,var(--cab));padding:12px;border-radius:14px;box-shadow:0 0 0 3px #3b2a60,0 18px 40px #0009}
 #screen{position:relative;width:min(94vw,calc((100vh - 190px)*16/9),1200px);aspect-ratio:16/9;background:#000;border-radius:6px;overflow:hidden}
-/* ⚠️ THE FOOTAGE IS NOT DRAWN INTO THE CANVAS -- it is this element, BEHIND it.
-   The canvas is a 400x225 pixel-art grid blown up with image-rendering:pixelated,
-   which is right for the sprites and ruinous for a photograph: the plate used to
-   be nearest-neighbour resampled TWICE (848x478 down to the 800x450 backing
-   store, then up to the displayed width), and that is what made it look grainy.
-   On its own layer the compositor scales it once, smoothly, straight from the
-   source pixels -- the same clean upscale the beat 'em up gets by blitting its
-   plate into a 1280x720 canvas with imageSmoothingEnabled on.
-   Bled 1% past every edge so the shake transform cannot expose the black behind. */
-#plate{position:absolute;left:-1%;top:-1%;width:102%;height:102%;object-fit:cover;z-index:0;pointer-events:none}
+/* ⚠️ THE FOOTAGE IS NOT DRAWN INTO THE GAME CANVAS, and that is the whole
+   quality story. #c is a 400x225 pixel-art grid blown up with
+   image-rendering:pixelated, which is right for the sprites and ruinous for a
+   photograph: the plate used to be nearest-neighbour resampled TWICE (848x478
+   down to the 800x450 backing store, then up to the displayed width), and that
+   double resample is what made it look grainy.
+
+   So it gets its OWN canvas at exactly the clip's native size -- #plateC, 848x478
+   -- which the video is blitted into 1:1, no resampling, and which the compositor
+   then scales up once, smoothly. Pixel-for-pixel the same upscale the <video>
+   element was getting, and the same one the beat 'em up gets by blitting its
+   plate into a 1280x720 canvas. #plateC carries no image-rendering override, so
+   it upscales SMOOTH while #c above it stays pixelated.
+
+   ⚠️ WHY A CANVAS AND NOT THE ELEMENT, since the element looked identical.
+   Two reasons, neither of them sharpness:
+   (1) A composited <video> presents frames on the VIDEO's schedule, not the game
+       loop's, so the footage and the court lines drawn over it could advance at
+       different moments. Blitting puts both under the same rAF.
+   (2) `drawImage` on a video with no frame ready is a SILENT no-op -- and because
+       #plateC is never cleared, that no-op leaves the previous frame standing.
+       A blank backdrop stops being a case that is handled and becomes one that
+       cannot be constructed. See keepPlateFrame.
+   ⚠️ AND IT IS NOT A GAG FIX. The kept frame turns "black" into "hold"; it
+   does nothing about a seek that stalls, which reads as freeze-then-jump either
+   way. The gag lives in the CAMERA (see PLATE_SLACK), not here.
+
+   #plate itself stays in the document, 2px and invisible: it is the decoder. A
+   `display:none` video is not reliably decoded, and a full-size one would pay
+   for a second composited layer nobody ever sees.
+   Both bled 1% past every edge so the shake transform cannot expose the black
+   behind. */
+#plate{position:absolute;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;z-index:0}
+#plateC{position:absolute;left:-1%;top:-1%;width:102%;height:102%;z-index:0;pointer-events:none}
 #c{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:none;z-index:1}
 #touch{display:none;position:absolute;inset:0;pointer-events:none}
 .coarse #touch{display:block}
@@ -52,6 +76,7 @@ kbd{font:inherit;color:#fff;background:#3b2a60;padding:1px 4px;border-radius:3px
 <header><h1>HOOP JAM</h1><p>2 on 2 arcade basketball</p></header>
 <main id="cab"><div id="screen">
 <video id="plate" muted playsinline preload="auto"></video>
+<canvas id="plateC" width="848" height="478"></canvas>
 <canvas id="c" width="800" height="450"></canvas>
 <div id="touch"><div id="stick"><div id="knob"></div></div>
 <div id="btns"><button data-b="turbo">TURBO</button><button data-b="pass">PASS</button><button data-b="shoot">SHOOT</button></div></div>
@@ -474,9 +499,38 @@ function simulate(dt){
  if(pendingInb&&(pendingInb.t-=dt)<=0){const t=pendingInb.team;pendingInb=null;inbound(t)}
  camera(dt);
 }
+/* THE CAMERA IS DELIBERATELY INSENSITIVE, and this is the beat 'em up's scheme
+   (src/stage.js _followCamera) rather than an ease. Two rules:
+
+   1. A DEADZONE. Nothing happens until the thing being followed is more than
+      CAM_DEAD px from the centre of frame, and then the camera moves only far
+      enough to sit it back ON that edge. Inside the band it does not move at all.
+
+   2. NO LEAD, AND THAT IS THE BUG THIS REPLACES. The target used to be
+      `owner.x + owner.face*40` -- a point 40px ahead of whichever way the carrier
+      faced -- fed through `cam.x += (tgt-cam.x)*dt*4`. An exponential ease never
+      arrives, so STOPPING did not stop the camera: it kept crawling toward a lead
+      point the player was no longer heading for. "Every time I stop, the camera
+      goes a little bit to the right." The lead is gone; the target is the carrier.
+
+   Together they make camera speed equal PLAYER speed while following (the band
+   edge is dragged, so the player's screen position does not change), and ZERO the
+   instant the player stops. That also means the plate never sees a direction
+   change the player did not actually make -- which is why PLATE_SLACK no longer
+   has to paper over one. */
+const CAM_DEAD=70,
+      /* The ONLY thing this ceiling is for is a possession change teleporting the
+         target to the far side of the court. It sits just above TURBO (255), so
+         ordinary following is never rate-limited and stays exactly 1:1. */
+      CAM_MAXSPD=300;
 function camera(dt){
- const b=ball,tgt=b.owner?b.owner.x+b.owner.face*40:b.x;
- cam.x+=(tgt-cam.x)*Math.min(1,dt*4);cam.x=clamp(cam.x,222,718);
+ const b=ball,tgt=b.owner?b.owner.x:b.x;
+ let want=cam.x;
+ if(tgt>cam.x+CAM_DEAD)want=tgt-CAM_DEAD;
+ else if(tgt<cam.x-CAM_DEAD)want=tgt+CAM_DEAD;
+ const mx=CAM_MAXSPD*dt;
+ cam.x+=clamp(want-cam.x,-mx,mx);
+ cam.x=clamp(cam.x,222,718);
 }
 function updFx(dt){
  for(let i=texts.length-1;i>=0;i--){texts[i].t+=dt;if(texts[i].t>texts[i].life)texts.splice(i,1)}
@@ -596,6 +650,7 @@ const PLATE_PARALLAX=.55;
 const PLATE_PAN=271.7;                  // logical px of pan the clip carries  (MEASURED)
 const PLATE_LUT=[0,38,75,113,150,188,226,263,301,338,368,398,428,458,485,510,535,565,595,625,660,698,735,773,811,848,891,932,969,999,1030,1060,1090,1120,1148,1173,1198,1227,1257,1287,1320,1358,1396,1443,1487,1532,1582,1632,1682,1733,1780,1818,1855,1889,1919,1947,1972,2002,2032,2058,2084,2109,2134,2159,2184,2209,2234,2259,2286,2316,2347,2377,2415,2453,2490,2528,2565,2603,2641,2678,2716,2753,2791,2829,2866,2904,2942,2978,3008,3038,3069,3099,3129,3159,3189,3219,3249,3279,3309,3339,3369,3399,3430,3464,3501,3539,3577,3614,3652,3689,3727,3765,3802,3840,3877,3908,3938,3968,3998,4028,4058,4088,4118,4148,4178,4208,4238,4274,4312];
 const plate=document.getElementById('plate');
+const plateC=document.getElementById('plateC'),pctx=plateC.getContext('2d');
 const PLATE_SRC='../assets-v2/hoops-dungeon/hoops-plate.mp4';
 /* ⚠️ FETCHED INTO A BLOB RATHER THAN POINTED AT, AND THIS IS NOT BELT-AND-BRACES
    -- a plain `plate.src=PLATE_SRC` produced a backdrop pinned to the first frame.
@@ -628,14 +683,38 @@ function plateTime(u){
  return (PLATE_LUT[i]+(PLATE_LUT[i+1]-PLATE_LUT[i])*(q-i))/1000;
 }
 
-/* AND THE WHOLE KEPT-FRAME APPARATUS IS GONE WITH IT, which is the other prize.
-   The beat 'em up has to blit every video frame into a scratch canvas and paint
-   the screen from THAT, because `drawImage` on a video with no frame ready is a
-   silent no-op -- it does not throw, nothing predicts it, and the plate goes
-   black. None of that can happen to an element the compositor owns: through a
-   seek or a stall it simply keeps showing its last frame. The code below only
-   ever TELLS the element where to be; it never paints it, and the per-frame blit
-   is gone too. */
+/* THE ELEMENT IS THE DECODER; #plateC IS THE PICTURE. Ported from the beat 'em
+   up's `keepFrame` (src/backdrop.js), where it cost a session to arrive at.
+
+   ⚠️ `drawImage` ON A VIDEO WITH NO FRAME READY IS A SILENT NO-OP. It does not
+   throw, it does not report, and NO property predicts it -- the beat 'em up tried
+   twice to name the bad state (`videoWidth === 0`, then "during and just after a
+   seek") and both missed, because the failing frame is by definition the one whose
+   state looked fine. So this stops asking. #plateC is NEVER CLEARED, which is the
+   entire mechanism: a blit that quietly does nothing leaves the previous frame
+   standing, so "nothing new to draw" and "keep what is there" are the same code
+   path and a blank backdrop cannot be constructed.
+
+   ⚠️ IT IS CHEAPER HERE THAN THERE, by exactly one blit. The beat 'em up copies
+   video -> scratch and then scratch -> screen, because its plate has to land
+   inside a canvas the fighters share. Ours is its own layer, so the copy IS the
+   screen: one 848x478 blit per frame, at native size, no resampling.
+
+   ⚠️ AND IT IS NOT THE GAG FIX -- do not let the provenance suggest otherwise.
+   The kept frame converts a BLANK plate into a HELD one. A seek that stalls still
+   reads as freeze-then-jump, exactly as it did on the bare element. What this buys
+   over the element is the never-blank guarantee in code we can audit, plus both
+   layers advancing on the same rAF instead of the footage presenting on the
+   video's own schedule while the court lines presented on ours. */
+function keepPlateFrame(){
+ /* `videoWidth` is checked as well as `readyState` because a zero-sized source
+    cannot be blitted -- that would swap a blank frame for an invisible one. */
+ if(plate.readyState<2||plate.seeking||!plate.videoWidth)return;
+ // The clip's size is a build output (tools/build-hoops-plate.py), but match it
+ // rather than trust it: a resize would silently rescale every later frame.
+ if(plateC.width!==plate.videoWidth){plateC.width=plate.videoWidth;plateC.height=plate.videoHeight}
+ pctx.drawImage(plate,0,0);
+}
 
 const PLATE_RESYNC=.4,   // seconds out of step before it seeks instead of tracking
       PLATE_GAIN=4,      // how hard the play rate closes accumulated drift.
@@ -687,6 +766,17 @@ const PLATE_RESYNC=.4,   // seconds out of step before it seeks instead of track
 
          Both numbers were swept against 30s of real play; see the table in the
          reply that set them. Measure before moving either. */
+      /* ⚠️ LEFT AT 16 ON PURPOSE, THOUGH THE ARGUMENT ABOVE NO LONGER APPLIES.
+         Everything in that paragraph was about the OLD camera, which eased toward
+         `owner.x + face*40` and jittered. `camera()` now has its own CAM_DEAD
+         deadzone, so cam.x is still while the player is still -- which says the
+         slack should be unnecessary, and all it can cost now is this many px of
+         backdrop lag behind the court drawn over it.
+         ⚠️ BUT THAT IS AN ARGUMENT, NOT A MEASUREMENT. Zeroing it gave 148
+         backsteps in one 30s run, and the historical range at 16 is 8-156 -- so a
+         single run cannot tell the two apart, and this game's run-to-run spread
+         has already fooled me twice. One change at a time: the camera is the fix
+         under test. Sweep this properly (6+ runs) before moving it. */
       PLATE_SLACK=16,
       PLATE_BACKDEAD=.034;
 let plateWant=null,plateClock=0,plateShook=false,plateCam=null;
@@ -773,8 +863,8 @@ function drivePlate(){
  /* The shake is a camera move, so the backdrop takes it too. There is no blit
     left to offset, so it goes on as a transform -- and only while the shake is
     live, because a style write every frame on a still backdrop is pure cost. */
- if(shake>0){plate.style.transform=`translate(${rnd(-.5,.5)}%,${rnd(-.5,.5)}%)`;plateShook=true}
- else if(plateShook){plate.style.transform='';plateShook=false}
+ if(shake>0){plateC.style.transform=`translate(${rnd(-.5,.5)}%,${rnd(-.5,.5)}%)`;plateShook=true}
+ else if(plateShook){plateC.style.transform='';plateShook=false}
 }
 // STAGE_VIDEO: video plate behind the hoops. STAGE_WHITE: plain white. Both false: the arena art.
 const STAGE_VIDEO=true,STAGE_WHITE=true;
@@ -785,7 +875,8 @@ const COURT_LINE='#efe6f6',COURT_PAINT=0;
 // people want the court read clearly and some want the plate clean. O toggles it
 // (L is turbo).
 let courtLines=true;
-plate.style.display=STAGE_VIDEO?'':'none';
+// Hides the picture AND stops the decoder: with the plate off, nothing reads it.
+plateC.style.display=STAGE_VIDEO?'':'none';plate.style.display=STAGE_VIDEO?'':'none';
 function drawCourt(){
  /* ⚠️ WITH THE PLATE ON, NOTHING MAY BE *FILLED* HERE -- the footage is the layer
     BEHIND this canvas, so a fill would simply hide it. The one exception is the
@@ -796,7 +887,14 @@ function drawCourt(){
     happen to be standing on. */
  if(STAGE_VIDEO){
   if(!plate.videoWidth){ctx.fillStyle='#fff';ctx.fillRect(-10,-10,W+20,H+20)}
-  drivePlate();if(courtLines){drawCourtPaint(COURT_PAINT);drawCourtLines()}return}
+  /* ⚠️ BLIT BEFORE DRIVING, NOT AFTER, and the order is load-bearing. A seek
+     takes milliseconds to land, so the frame the element has to offer does not
+     change across these two calls -- but `plate.seeking` does. Driving first
+     means every frame that issues a seek then finds a seeking element and skips
+     its own blit, so the picture is always one frame staler than it needed to
+     be. Capture what is ready, then ask for the next thing. */
+  keepPlateFrame();drivePlate();
+  if(courtLines){drawCourtPaint(COURT_PAINT);drawCourtLines()}return}
  if(STAGE_WHITE){ctx.fillStyle='#fff';ctx.fillRect(-10,-10,W+20,H+20);
   if(courtLines){drawCourtPaint(COURT_PAINT);drawCourtLines()}return}
  const ox=-Math.round((cam.x-222)*.4),bob=cheer>0?-(Math.floor(time*12)%2):0;
