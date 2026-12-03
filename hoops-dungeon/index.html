@@ -1326,8 +1326,16 @@ function drawHoop(h){
  ctx.fillStyle='rgba(235,240,255,.8)';ctx.strokeStyle='#d8262f';
  ctx.beginPath();[[92,215],[92,285],[145,285],[145,215]].forEach(([y,z],i)=>{const[q,w]=P2(bx,y,z);i?ctx.lineTo(q,w):ctx.moveTo(q,w)});ctx.closePath();ctx.fill();ctx.stroke();
  ctx.beginPath();[[100,238],[100,262],[118,262],[118,238]].forEach(([y,z],i)=>{const[q,w]=P2(bx,y,z);i?ctx.lineTo(q,w):ctx.moveTo(q,w)});ctx.closePath();ctx.stroke();
- // net
- ctx.strokeStyle=STAGE_WHITE?'#8a8a9a':'#fff';
+ /* net -- WHITE, and grey only when the plain white court is ACTUALLY behind it.
+    It was flatly `STAGE_WHITE?grey:white`, which stopped being true the moment the
+    footage went in: drawCourt RETURNS EARLY when STAGE_VIDEO is on, so the white
+    fill that the grey existed to contrast against is never painted. The net was
+    dimmed for a background that is not there, and on the plates -- gravel, sand,
+    a breeze-block wall -- it is white that reads.
+    ⚠️ THE GUARD IS KEPT, NOT DELETED. Flip STAGE_VIDEO off to look at something
+    and the white court comes back; a hardcoded white net would then vanish into
+    it, which is the bug this line was written to avoid in the first place. */
+ ctx.strokeStyle=(STAGE_WHITE&&!STAGE_VIDEO)?'#8a8a9a':'#fff';
  for(let i=0;i<8;i++){const an=i/8*Math.PI*2,[q,w]=P2(h.x+Math.cos(an)*9,RIM_Y,h.z+Math.sin(an)*9),[q2,w2]=P2(h.x+Math.cos(an+.4)*6,RIM_Y-20,h.z+Math.sin(an+.4)*6);
   ctx.beginPath();ctx.moveTo(q,w);ctx.lineTo(q2,w2);ctx.stroke()}
  // rim
