@@ -107,7 +107,7 @@ import numpy as np
 from PIL import Image
 
 SRC = 'assets-v2/beatemup-dungeon/desert-plate.mp4'
-OUT = 'assets-v2/hoops-dungeon/hoops-plate.mp4'
+OUT = os.environ.get('HOOPS_OUT', 'assets-v2/hoops-dungeon/hoops-plate.mp4')
 
 # The window, in SOURCE frame numbers, inclusive. Picked by searching the steady
 # region for the stretch with the smallest step deviation (std 0.77 px/frame
@@ -123,7 +123,34 @@ OUT = 'assets-v2/hoops-dungeon/hoops-plate.mp4'
 FRAME_A, FRAME_B = 41, 170
 
 W, H = 848, 478       # the source's own size; nothing is resampled here
-KEYINT = 6            # the reverse-seek budget; see the ladder above
+# ⚠️ LOWERING THIS DOES NOT FIX A PAN TO THE LEFT. It is the obvious lever and
+# it was measured and REJECTED on 2026-12-03, so do not spend the file size again.
+#
+# The reasoning that looked sound: a video cannot play backwards, so going left is
+# one SEEK per tick, and a seek decodes from the previous keyframe -- KEYINT frames
+# back. Halve KEYINT, halve the work. The beat 'em up's one reversing room does
+# ship GOP 3 for exactly this reason.
+#
+# What a sustained left sweep in the real game actually measured (2 runs each,
+# % = share of ticks where the DISPLAYED picture did not change):
+#
+#   KEYINT 6  (4.17 MB)   seeking 80-82%   frozen 52%   pan served 552-576px
+#   KEYINT 3  (6.19 MB)   seeking    86%   frozen 53%   pan served 580-588px
+#   KEYINT 2  (8.25 MB)   seeking    86%   frozen 54%   pan served 556-568px
+#   KEYINT 1  (7.36 MB)   seeking    48%   frozen 46%   pan served 556-564px
+#
+# 3 and 2 are no better than 6 -- slightly worse. All-intra does halve the time
+# spent mid-seek, but still leaves 46% of ticks unchanged and costs +3.2 MB (+76%).
+# So the cost is the SEEK PIPELINE, not the decode distance, and GOP cannot buy it.
+#
+# ⚠️ AND READ THE "frozen" FIGURE AGAINST ITS FLOOR BEFORE CALLING IT A FAULT.
+# The clip is 130 frames over 4.346s = 29.9 fps. A 60 fps game sampling a 30 fps
+# source sees an unchanged picture on half its ticks BY CONSTRUCTION. At this sweep
+# speed (1.67x) the floor is ~17% frozen; forward achieves 22%, reverse 48%. So
+# reverse runs at about 62% of forward's cadence -- slower, not broken, and the
+# TOTAL pan served is the same in both directions.
+# Overridable from the environment so a ladder can be rebuilt without editing this.
+KEYINT = int(os.environ.get('HOOPS_KEYINT', '6'))
 CRF = 20
 PRESET = 'slow'
 
@@ -133,7 +160,7 @@ PRESET = 'slow'
 # weaker parallax rather than to a stuck backdrop.
 CAM_SPAN = 718 - 222  # cam.x is clamped to this range
 GAME_W = 400          # the logical width the backdrop's pan is expressed in
-PARALLAX = 0.40       # hoops-dungeon PLATE_PARALLAX; a taste knob, see below
+PARALLAX = 0.55       # hoops-dungeon PLATE_PARALLAX; a taste knob, see below
 
 LUT_N = 128           # intervals in the emitted table (129 entries)
 
