@@ -3,22 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hoop Jam 2v2</title>
+<title>Basquetito</title>
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
 <style>
-/* VOICE: loud arcade cabinet, 16-bit era
-   IDEA: an upright arcade machine with a marquee and a control-panel card
-   PICTURE: the playable court itself, full width
-   COLOUR and TYPE: deep arena purple, hot red marquee, yellow score text; Press Start 2P
-   LAYOUT: marquee, screen, control card */
-:root{--bg:#150d24;--ink:#f3eaff;--cab:#24173d;--hot:#e0303a;--gold:#ffd23f;--mute:#a996c9}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:radial-gradient(ellipse at 50% 0,#2b1850,var(--bg) 70%);color:var(--ink);font:13px/1.7 'Press Start 2P',monospace;min-height:100vh;display:flex;flex-direction:column;align-items:center;overflow-x:clip}
-header{text-align:center;padding:14px 10px 8px}
-h1{margin:0;font-size:clamp(20px,4vw,34px);color:var(--gold);text-shadow:3px 3px 0 var(--hot),6px 6px 0 #000;letter-spacing:2px}
-header p{margin:6px 0 0;color:var(--mute);font-size:10px}
-#cab{background:linear-gradient(#2e1e4d,var(--cab));padding:12px;border-radius:14px;box-shadow:0 0 0 3px #3b2a60,0 18px 40px #0009}
-#screen{position:relative;width:min(94vw,calc((100vh - 190px)*16/9),1200px);aspect-ratio:16/9;background:#000;border-radius:6px;overflow:hidden}
+/* THE SAME SHELL AS BATIDÃO DE CÔCO, and deliberately identical to it: both go
+   to itch, and itch wants one embed size per project page. So the page is black,
+   the stage is GAME_W x GAME_H, and a single fit() centres and letterboxes it.
+   ⚠️ EVERY SCRAP OF HTML FURNITURE IS GONE -- the marquee, the cabinet and the
+   three control cards. They were outside the canvas, which means on itch they
+   were outside the game: a player in the embed never saw them. The controls and
+   the rules now live on the JOGAR screen, inside the frame, where they are read.
+*/
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+#stage{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+       width:1280px;height:720px;background:#0b0714;overflow:hidden}
 /* ⚠️ THE FOOTAGE IS NOT DRAWN INTO THE GAME CANVAS, and that is the whole
    quality story. #c is a 400x225 pixel-art grid blown up with
    image-rendering:pixelated, which is right for the sprites and ruinous for a
@@ -53,7 +51,12 @@ header p{margin:6px 0 0;color:var(--mute);font-size:10px}
    behind. */
 #plate{position:absolute;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;z-index:0}
 #plateC{position:absolute;left:-1%;top:-1%;width:102%;height:102%;z-index:0;pointer-events:none}
-#c{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:none;z-index:1}
+/* ⚠️ NO image-rendering OVERRIDE ANY MORE. It was `pixelated`, which was right
+   when the backing store was 800x450 and the browser was blowing it up by some
+   fraction; at 1280x720 the embed is already 1:1, and the only time CSS scales
+   it now is itch's fullscreen button, where a non-integer NEAREST upscale gives
+   unevenly sized pixels. Batidão carries no override for the same reason. */
+#c{position:absolute;inset:0;width:100%;height:100%;touch-action:none;z-index:1}
 #touch{display:none;position:absolute;inset:0;pointer-events:none}
 .coarse #touch{display:block}
 #stick{position:absolute;left:3%;bottom:5%;width:24%;aspect-ratio:1;border-radius:50%;background:#ffffff1c;border:2px solid #ffffff33;pointer-events:auto;touch-action:none}
@@ -63,42 +66,37 @@ header p{margin:6px 0 0;color:var(--mute);font-size:10px}
 #btns [data-b=shoot]{background:#e0303acc;width:72px;height:72px}
 #btns [data-b=pass]{background:#2f7be0cc}
 #btns [data-b=turbo]{background:#e0a92fcc}
-#help{width:min(94vw,1200px);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;padding:16px 4px 30px}
-.card{background:#1d1233;border:2px solid #3b2a60;border-radius:10px;padding:12px 14px}
-.card h2{margin:0 0 8px;font-size:11px;color:var(--gold)}
-.card dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:9px}
-.card dt{color:#fff}.card dd{margin:0;color:var(--mute)}
-.card p{margin:0;font-size:9px;color:var(--mute)}
-kbd{font:inherit;color:#fff;background:#3b2a60;padding:1px 4px;border-radius:3px}
 </style>
 </head>
 <body>
-<header><h1>HOOP JAM</h1><p>2 on 2 arcade basketball</p></header>
-<main id="cab"><div id="screen">
+<div id="stage">
 <video id="plate" muted playsinline preload="auto"></video>
 <canvas id="plateC" width="848" height="478"></canvas>
-<canvas id="c" width="800" height="450"></canvas>
+<canvas id="c" width="1280" height="720"></canvas>
 <div id="touch"><div id="stick"><div id="knob"></div></div>
 <div id="btns"><button data-b="turbo">TURBO</button><button data-b="pass">PASS</button><button data-b="shoot">SHOOT</button></div></div>
-</div></main>
-<section id="help">
-<div class="card"><h2>Player 1</h2><dl>
-<dt><kbd>WASD</kbd></dt><dd>Move (arrows too in 1P)</dd>
-<dt><kbd>J</kbd></dt><dd>Shoot: hold to jump, release at the top. Defense: jump / block</dd>
-<dt><kbd>K</kbd></dt><dd>Pass. Defense: steal</dd>
-<dt><kbd>L</kbd> / <kbd>Shift</kbd></dt><dd>Turbo. Turbo + shoot near rim = dunk. Turbo + K = shove</dd>
-<dt><kbd>O</kbd></dt><dd>Show / hide the court lines</dd>
-</dl></div>
-<div class="card"><h2>Player 2</h2><dl>
-<dt><kbd>Arrows</kbd></dt><dd>Move</dd>
-<dt><kbd>,</kbd> <kbd>.</kbd> <kbd>/</kbd></dt><dd>Shoot, pass, turbo (or numpad 1 2 3)</dd>
-</dl></div>
-<div class="card"><h2>Rules</h2><p>You play as COCO on the COCONUTS, with STRONG as your teammate, against the BARATAS. 4 quarters of 2:00, 24 second shot clock, no fouls. When your teammate has the ball, your shoot and pass keys tell them to shoot or pass to you. Score 3 in a row to catch fire. <kbd>P</kbd> pauses.</p></div>
-</section>
+</div>
 <script>
 {
 // ================= CONFIG =================
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+/* ONE PLACE DECIDES HOW BIG A LOGICAL PIXEL IS, and it is a RATIO, not a
+   literal. W x H below is the grid every coordinate in this file is written in
+   and it has not moved; the CANVAS is the itch embed size, matched to batidão
+   de côco so the two projects take the same page settings. VIEW is simply the
+   one divided by the other -- 1280/400 -- and `render` is the only place it is
+   spent. Change the canvas in the HTML and nothing in here needs touching. */
+const VIEW=cv.width/400;
+/* CENTRE AND LETTERBOX, exactly as the beat 'em up's fit() does: no margin, no
+   cap, so itch's fullscreen button can fill whatever it is given. The STAGE is
+   scaled rather than the canvas, because the footage layer behind it has to
+   move with it -- they are two canvases at different native sizes pinned to one
+   box, which only stays true if the box is the thing that resizes. */
+const stageEl=document.getElementById('stage');
+function fit(){const s=Math.min(innerWidth/cv.width,innerHeight/cv.height);
+ stageEl.style.width=Math.round(cv.width*s)+'px';
+ stageEl.style.height=Math.round(cv.height*s)+'px';}
+addEventListener('resize',fit);fit();
 const W=400,H=225,CL=940,CD=500,FAR=94,NEAR=208;
 const HOOPS=[{x:52,z:250},{x:888,z:250}];
 const ATT=[1,0];                 // team -> index of hoop it attacks
@@ -212,7 +210,15 @@ const SFX={bounce:()=>tone(110,.07,'square',.05,-40),swish:()=>noise(.3,.07,2500
  cheer:()=>noise(1.2,.06,600),fire:()=>{tone(300,.5,'sawtooth',.05,600)}};
 
 // ================= STATE =================
-let mode=0,scene='title',menuSel=0,paused=false;
+let mode=0,scene='logo',menuSel=0,modeSel=0,paused=false;
+/* THE SPLASH IS A HOLD, AND THE HOLD IS THE POINT -- the same reading as the
+   beat 'em up's title screen. Opening on the bare court makes it read as a
+   place; cutting the logo in at zero makes the place read as a backdrop.
+   ⚠️ INPUT IS LIVE FROM THE FIRST FRAME ANYWAY. A title screen that ignores
+   you for a second and a half reads as one that has hung, so a press during
+   the hold does not wait it out -- it goes straight to the menu. */
+let splashT=0,logoA=0,logoOut=-1;   // logoOut: -1 until the splash starts leaving
+const SPLASH_HOLD=1.2,SPLASH_FADE=.8;
 let SC=[0,0],quarter=1,clock=QLEN,shotClock=24,poss=-1,startT=0,breakT=0,pendingInb=null,shake=0,cheer=0,time=0;
 const cam={x:470};const texts=[],parts=[];
 function mk(id,team){return{id,team,name:'',skin:'#888',hair:'#444',x:0,z:0,y:0,vx:0,vz:0,vy:0,face:1,st:'run',t:0,turbo:100,fire:0,streak:0,down:0,cd:0,inb:0,swipe:0,anim:0,ctrl:-1,mark:null,h:74,ai:{lane:0,lt:0,hold:0,jcd:0,cut:false,tb:false}}}
@@ -277,10 +283,34 @@ const TEAM_KEYS={Digit1:'COCONUTS',Digit2:'FRUTAS',Digit3:'ESPETOS',Digit4:'BARA
 const STAGE_KEYS={Digit5:0,Digit6:1,Digit7:2,Digit8:3,
                   Numpad5:0,Numpad6:1,Numpad7:2,Numpad8:3};
 function onKey(code){
- if(scene==='title'){
-  if(['KeyW','KeyS','ArrowUp','ArrowDown'].includes(code)){menuSel=1-menuSel;SFX.pass()}
-  if(['Enter','Space','KeyJ'].includes(code))startGame(menuSel+1);
- }else if(scene==='over'){if(['Enter','Space','KeyJ'].includes(code))toTitle()}
+ /* ONE SET OF NAMES FOR "UP", "DOWN" AND "YES" ACROSS EVERY FRONT-END SCREEN.
+    Spelling them inline per screen is how a menu ends up answering Enter on one
+    page and only Space on the next. */
+ const UP=['KeyW','ArrowUp'].includes(code),DOWN=['KeyS','ArrowDown'].includes(code),
+       OK=['Enter','Space','KeyJ'].includes(code),BACK=['Escape','KeyK'].includes(code),
+       ANY=OK||UP||DOWN||BACK;
+ if(scene==='logo'){
+  // armMs keeps a key still held from the page load from blowing straight past it
+  if(ANY&&splashT*1000>SPLASH.armMs)logoOut=Math.max(logoOut,0);
+ }else if(scene==='splash'){
+  // live from the first frame, hold or no hold
+  if(ANY){scene='title';menuSel=0;SFX.pass()}
+ }else if(scene==='rules'){
+  if(ANY){scene='title';SFX.pass()}
+ }else if(scene==='title'){
+  if(UP||DOWN){menuSel=(menuSel+(DOWN?1:MENU.length-1))%MENU.length;SFX.pass()}
+  if(OK){SFX.swish();MENU[menuSel].go()}
+ }else if(scene==='modes'){
+  if(UP||DOWN){modeSel=(modeSel+(DOWN?1:MODES.length-1))%MODES.length;SFX.pass()}
+  if(OK){SFX.swish();startGame(MODES[modeSel].m)}
+  if(BACK){scene='title';SFX.pass()}
+ }else if(scene==='arena'){
+  /* The arena list IS the stage swap, so this leans on setStage rather than
+     holding a second idea of which arena is chosen: the plate behind the
+     heading is the preview, and leaving the screen leaves it picked. */
+  if(UP||DOWN){setStage((stage+(DOWN?1:PLATE_SRC.length-1))%PLATE_SRC.length,true);SFX.pass()}
+  if(OK||BACK){scene='title';SFX.pass()}
+ }else if(scene==='over'){if(OK)toTitle()}
  else if(scene==='play'&&(code==='KeyP'||code==='Escape'))paused=!paused;
  // ⚠️ NOT inside the scene chain above -- the markings are worth toggling while
  // paused too, which is when you are actually looking at the floor.
@@ -300,12 +330,25 @@ function onKey(code){
   setLineup(pick,away);say(pick+' VS '+away,ROSTERS[pick].hud,8,1.2);SFX.pass();
  }
 }
-function menuTap(){if(scene==='title')startGame(1);else if(scene==='over')toTitle();else if(paused)paused=false}
-function toTitle(){scene='title';mode=0;P.forEach(p=>p.ctrl=-1);SC=[0,0];tipoff(0)}
+function menuTap(){
+ if(scene==='logo')logoOut=Math.max(logoOut,0);
+ else if(scene==='splash')scene='title';
+ else if(scene==='title')MENU[menuSel].go();
+ else if(scene==='modes')startGame(MODES[modeSel].m);
+ else if(scene==='arena'||scene==='rules')scene='title';
+ else if(scene==='over')toTitle();
+ else if(paused)paused=false;
+}
+function toTitle(){scene='title';mode=0;menuSel=0;P.forEach(p=>p.ctrl=-1);SC=[0,0];tipoff(0)}
 function startGame(m){
  mode=m;SC=[0,0];quarter=1;clock=QLEN;scene='play';paused=false;
  P.forEach(p=>{p.ctrl=-1;p.fire=0;p.streak=0;p.turbo=100});
- P[0].ctrl=0;if(m===2)P[2].ctrl=1;
+ /* WHICH PADS DRIVE WHICH BODIES, and the only difference between the three
+    modes the art names. 1 is one human against the computer; 2 puts the
+    second human on the OTHER side (P[2] is the away team's first body); 3
+    puts them on THIS side, as the teammate. readCtrl only folds player 2's
+    keys into player 1 while `mode<2`, so 3 needs nothing there. */
+ P[0].ctrl=0;if(m===2)P[2].ctrl=1;else if(m===3)P[1].ctrl=1;
  texts.length=0;tipoff(0);
 }
 function tipoff(team){
@@ -691,7 +734,21 @@ function updFx(dt){
 }
 function update(dt){
  readCtrl(0);readCtrl(1);
- if(scene==='title'||scene==='play')simulate(dt);
+ /* THE SPLASH CLOCK AND THE LOGO'S MOVE. logoA is driven TOWARDS its target
+    rather than set, so leaving the menu for the game and coming back does not
+    snap the logo, and a press during the hold slides it up instead of cutting. */
+ if(scene==='logo'||scene==='splash')splashT+=dt;
+ if(scene==='logo'){
+  // it leaves on its own; a press only brings the exit forward
+  if(logoOut<0&&splashT*1000>SPLASH.holdMs+SPLASH.fadeInMs)logoOut=0;
+  if(logoOut>=0&&(logoOut+=dt)*1000>SPLASH.fadeOutMs){scene='splash';splashT=0}
+ }
+ logoA=clamp(logoA+(scene==='splash'?-dt/LOGO_MOVE:dt/LOGO_MOVE),0,1);
+ /* THE COURT KEEPS PLAYING BEHIND EVERY FRONT-END SCREEN. It is the backdrop,
+    and it is also what makes the arena screen a preview rather than a list:
+    the plate only scrubs when the camera moves, so a frozen court would show
+    a frozen arena. */
+ if(scene!=='break'&&scene!=='over')simulate(dt);
  else if(scene==='break'){updFx(dt);if((breakT-=dt)<=0){scene='play';tipoff((quarter+1)%2)}}
  else updFx(dt);
 }
@@ -775,6 +832,128 @@ const HOOP_UNIT=RIM_Y/GEAR_DROP;
    resize the ball; nothing else reads it, and the ball's PHYSICS does not read
    it at all (the old radius 5 only ever drew a circle). */
 const BALL_W=18;
+/* BASQUETITO'S FRONT END, cut from saborosa-basquetito-texto-03 by
+   tools/build-hoops-front.py: the logo, the three menu lines, the drawn cursor,
+   the mode list and the two select-screen headings.
+
+   ⚠️ ONE SCALE FOR THE PACK, AND IT IS DERIVED FROM A MENU LINE, NOT THE LOGO
+   AND NOT THE WIDEST FRAME. The artist drew the logo eight times the height of
+   a menu word; that ratio is the design and nothing here evens it out. So the
+   pack gets a single on-screen unit, fixed by saying how tall one MENU LINE
+   should be, and every other frame inherits whatever size it was drawn at.
+   Pinning it to the logo instead would make the menu's size an accident of how
+   big the logo happens to be, and pinning it to the widest frame is the trap
+   the pause-words pack was built to avoid. */
+const FRONT_IMG=new Image();FRONT_IMG.src='../assets-v2/hoops-dungeon/hoops-front.png';
+/* THE SCREEN BEFORE THE SCREEN: the crawling vermin with the SABOROSA logo over
+   them, then it hands to BASQUETITO. Ported from the beat 'em up's `logo.js`,
+   which took it from the flying dungeon, and it reads THE SAME FILES IN PLACE
+   rather than copying them into this game's folder -- three vermin frames and
+   one logo that have been sitting in assets-v2/flying-dungeon since July. A
+   copy here would fork art that three games now share.
+
+   ⚠️ IT AUTO-ADVANCES AND THE TITLE AFTER IT DOES NOT, and that asymmetry is
+   the entire point of having two screens instead of one thing to dismiss: this
+   one is a label being shown to you and it leaves on its own; the next one is
+   where the game waits for you. Make both wait and the player presses twice to
+   reach a game that used to take one press. The timings are the beat 'em up's
+   own CONFIG.LOGO, carried over so the two front doors match.
+
+   ⚠️ THE PLATES ARE 3002 px WIDE AND DRAWN AT 1280. They are read straight into
+   <img> rather than through anything clever -- this screen shows for three
+   seconds, once, and the court behind it is not running yet. */
+const VERMIN=['001','002','003'].map(n=>{const i=new Image();
+ i.src='../assets-v2/flying-dungeon/game-over/saborosa-natureza-vermes-'+n+'.webp';return i});
+const SAB_LOGO=new Image();SAB_LOGO.src='../assets-v2/flying-dungeon/saborosa-logo.webp';
+const SPLASH={holdMs:3000,armMs:250,fadeInMs:400,fadeOutMs:600,frameMs:105,wRel:.52,yRel:.5};
+// pasted from assets-v2/hoops-dungeon/hoops-front.js -- regenerate, do not hand-edit
+// [sx,sy,w,h] per line, cut at ONE scale (0.500 of the master)
+const FRONT_META={"logo":[2,2,976,750],"inicio":[2,1309,368,90],"jogar":[372,1309,345,90],"opcoes":[719,1309,340,88],"cursor":[864,1401,60,68],"modoDeJogo":[2,1011,662,102],"mode1v2p":[2,904,458,105],"mode1vcom":[2,1115,494,96],"mode2vcom":[462,904,516,105],"escolhaTime":[2,1401,860,88],"escolhaArena":[2,1213,1064,94],"jogarDeNovo":[2,754,920,148]};
+const MENU_CAP=20, FRONT_UNIT=MENU_CAP/FRONT_META.inicio[3];
+/* Draw one line of the pack. `cy` is its TOP, `sc` multiplies the pack unit --
+   used only by the logo, which is the same frame seen at two sizes as it moves
+   from the splash to the menu, not a second cut of it. Returns the drawn width
+   so a caller can hang the cursor off the edge of whatever it just drew.
+   ⚠️ NOT `front` -- that name is already a canvas in this file, the courtside
+   strip drawn along the bottom of the court. */
+function drawWord(name,cx,cy,sc,align){
+ const f=FRONT_META[name];
+ if(!f||!FRONT_IMG.complete||!FRONT_IMG.naturalWidth)return 0;
+ const k=FRONT_UNIT*(sc||1),w=f[2]*k,h=f[3]*k,
+       x=align==='left'?cx:align==='right'?cx-w:cx-w*.5;
+ ctx.imageSmoothingEnabled=true;
+ ctx.drawImage(FRONT_IMG,f[0],f[1],f[2],f[3],x,cy,w,h);
+ return w;
+}
+/* WHERE THE LOGO SITS ON EACH OF THE TWO SCREENS, and the move between them.
+   The splash holds it big and centred; the menu needs the room below it, so it
+   rises and shrinks. `logoA` runs 0..1 and everything is a lerp of these two
+   poses, which keeps the two screens from drifting apart when either is tuned. */
+const LOGO_SPLASH={y:24,sc:1}, LOGO_MENU={y:8,sc:.58}, LOGO_MOVE=.3;
+/* ⚠️ INÍCIO AND JOGAR BOTH STARTED THE GAME, which is not a menu, it is the
+   same button drawn twice -- INÍCIO went straight in and JOGAR went in via the
+   mode list. Settled 2026-12-04: INÍCIO is the one that starts, JOGAR becomes
+   HOW TO PLAY, OPÇÕES keeps the arena. JOGAR heading a rules screen reads as
+   "Playing" rather than "Play", which is the one compromise here -- none of the
+   five sheets has a word for rules, so a rules screen has to borrow one.
+   That move is also what let the three control cards come off the HTML page:
+   on itch nobody ever saw them, because they were outside the embed. */
+const MENU=[{art:'inicio',go:()=>{scene='modes';modeSel=0}},
+            {art:'jogar', go:()=>{scene='rules'}},
+            {art:'opcoes',go:()=>{scene='arena'}}];
+/* THE THREE MODES THE ART NAMES. `1P VS COM` and `1P VS 2P` are the two the
+   game already had; `2P VS COM` is new and is the cheap one -- it is the only
+   arrangement of two pads that was missing, both humans on the SAME side, so it
+   is a third `ctrl` assignment in startGame and nothing else. */
+const MODES=[{art:'mode1vcom',m:1},{art:'mode1v2p',m:2},{art:'mode2vcom',m:3}];
+/* WHERE THE LISTS SIT. Tops, not centres, because drawWord takes a top -- the
+   lines are drawn at different heights and centring them would make the PITCH
+   lie about the spacing. */
+const MENU_TOP=126,MENU_PITCH=27,MODE_HEAD=30,MODE_TOP=96,MODE_PITCH=32,CURSOR_GAP=5;
+const fadeBlink=()=>(time*2|0)%2===0;
+/* THE VERMIN SCREEN. Three frames on a ~9.5fps crawl, drawn COVER -- the plates
+   are 4:3-ish and the canvas is 16:9, so they are scaled to FILL and
+   centre-cropped. `contain` would pillarbox and put black bars either side of
+   the only picture the screen has. */
+function drawSplash(){
+ const fin=clamp(splashT*1000/SPLASH.fadeInMs,0,1),
+       fout=logoOut<0?1:1-clamp(logoOut*1000/SPLASH.fadeOutMs,0,1),
+       a=fin*fout;
+ ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+ if(a<=0)return;
+ ctx.save();ctx.globalAlpha=a;ctx.imageSmoothingEnabled=true;
+ const f=VERMIN[Math.floor(splashT*1000/SPLASH.frameMs)%VERMIN.length];
+ if(f&&f.complete&&f.naturalWidth){
+  const k=Math.max(W/f.naturalWidth,H/f.naturalHeight),w=f.naturalWidth*k,h=f.naturalHeight*k;
+  ctx.drawImage(f,(W-w)*.5,(H-h)*.5,w,h);
+ }
+ if(SAB_LOGO.complete&&SAB_LOGO.naturalWidth){
+  const w=W*SPLASH.wRel,h=w*SAB_LOGO.naturalHeight/SAB_LOGO.naturalWidth;
+  ctx.drawImage(SAB_LOGO,(W-w)*.5,H*SPLASH.yRel-h*.5,w,h);
+ }
+ ctx.restore();
+}
+/* HOW TO PLAY -- what used to be three HTML cards under the canvas. Set type,
+   because the sheets carry no lettering for any of it and inventing some is not
+   this screen's job. */
+const RULES=[
+ ['P1','WASD move'],['','J shoot / jump   K pass / steal   L turbo'],
+ ['P2','Arrows move'],['',', shoot   . pass   / turbo   (or numpad 1 2 3)'],
+ ['','']  ,
+ ['','TURBO + SHOOT near the rim is a DUNK'],
+ ['','TURBO + PASS is a SHOVE'],
+ ['','Teammate has the ball? Your buttons tell THEM to shoot or pass'],
+ ['','Three baskets in a row and you catch FIRE'],
+ ['','4 quarters of 2:00, 24 second shot clock, no fouls'],
+ ['','P pauses   O shows the court lines'],
+];
+function drawRules(){
+ drawWord('jogar',W/2,14);
+ RULES.forEach(([k,v],i)=>{const y=46+i*14;
+  if(k)txt(k,30,y,8,'#ffd23f','left');
+  if(v)txt(v,k?56:30,y,5,'#f3eaff','left')});
+ if(fadeBlink())txt('ANY KEY',W/2,206,8,'#ff5560','center');
+}
 // WHICH SHEET EACH PACK LIVES ON.
 const SPR_SHEET={coco:SPR_IMG,strong:SPR_IMG,barata2:SPR_IMG,barata:SPR_IMG,
                  laranja:FRU_IMG,berinjela:FRU_IMG,
@@ -1322,7 +1501,7 @@ function drawCourt(){
  if(Math.random()<.35){ctx.fillStyle='#fff';ctx.fillRect(Math.random()*W|0,Math.random()*70|0,2,2)}
  // ad boards
  ctx.fillStyle='#2a1752';path([[-400,-10],[1340,-10],[1340,-60],[-400,-60]]);ctx.fill();
- for(let x=-40;x<980;x+=160){const[a,b,s]=proj(x+80,0,-12);txt('HOOP JAM',a,b-13*s-4,8,x%320?'#ffd23f':'#ff5560','center',false)}
+ for(let x=-40;x<980;x+=160){const[a,b,s]=proj(x+80,0,-12);txt('BASQUETITO',a,b-13*s-4,8,x%320?'#ffd23f':'#ff5560','center',false)}
  ctx.fillStyle='#6b3a1d';path([[-400,-12],[1340,-12],[1340,530],[-400,530]]);ctx.fill();
  const g=ctx.createLinearGradient(0,FAR,0,NEAR);g.addColorStop(0,'#b5652c');g.addColorStop(1,'#de9048');
  ctx.fillStyle=g;path([[0,0],[940,0],[940,500],[0,500]]);ctx.fill();
@@ -1554,7 +1733,13 @@ function drawBall(){
  ctx.fillStyle='#ffc58a';ctx.fillRect(Math.round(x-r*.4),Math.round(y-r*1.6),1,1);
 }
 function txt(s,x,y,size,col,align='left',outline=true){
- ctx.font=size+'px "Press Start 2P", monospace';ctx.textAlign=align;ctx.textBaseline='top';
+ /* ⚠️ THE FONT SIZE IS SNAPPED TO A WHOLE DEVICE PIXEL. Press Start 2P is a
+    pixel font drawn on an 8px grid, and VIEW is 3.2 -- so a nominal 8 would ask
+    for 25.6 device px and the stems would come back different widths from each
+    other. Rounding the DEVICE size and dividing back gives the nearest size the
+    font can actually draw cleanly, and costs at most an eighth of a logical px
+    of height. */
+ ctx.font=(Math.max(1,Math.round(size*VIEW))/VIEW)+'px "Press Start 2P", monospace';ctx.textAlign=align;ctx.textBaseline='top';
  if(outline){ctx.lineWidth=Math.max(2,size/4);ctx.strokeStyle='#000';ctx.lineJoin='round';ctx.strokeText(s,x,y)}
  ctx.fillStyle=col;ctx.fillText(s,x,y);
 }
@@ -1651,9 +1836,13 @@ function drawDebug(){
  ctx.restore();
 }
 function render(){
- ctx.setTransform(2,0,0,2,0,0);ctx.save();
+ ctx.setTransform(VIEW,0,0,VIEW,0,0);ctx.save();
  // CLEARED, not filled, when the footage is behind: black here hides the plate.
  if(STAGE_VIDEO)ctx.clearRect(0,0,W,H);else{ctx.fillStyle='#000';ctx.fillRect(0,0,W,H)}
+ /* ⚠️ THE SPLASH REPLACES THE WORLD, IT DOES NOT SIT ON IT. Everything below
+    this draws a basketball court; on the first screen there is no court yet and
+    the plate has not even been asked for. So it renders and returns. */
+ if(scene==='logo'){drawSplash();ctx.restore();return}
  if(shake>0)ctx.translate(Math.round(rnd(-2,2)),Math.round(rnd(-2,2)));
  drawCourt();
  const list=[...P.map(p=>({z:p.z,f:()=>drawPlayer(p)})),...HOOPS.map(h=>({z:h.z-.5,f:()=>drawHoop(h)})),{z:ball.z+.6,f:drawBall}];
@@ -1661,17 +1850,66 @@ function render(){
  parts.forEach(q=>{const[x,y]=proj(q.x,q.y,q.z);ctx.fillStyle=q.c;ctx.fillRect(Math.round(x),Math.round(y),2,2)});
  if(!STAGE_WHITE&&!STAGE_VIDEO)ctx.drawImage(front,-Math.round((cam.x-222)*.7),H-20);
  ctx.restore();
- texts.forEach(t=>{const a=t.t/t.life;
+ /* ⚠️ THE COURT'S OWN SHOUTING STAYS OFF THE FRONT END. The game keeps playing
+    behind these screens, which means it keeps scoring, stealing and calling it
+    -- and PICKED OFF! landing across MODO DE JOGO reads as a bug in the menu.
+    The texts still age and expire normally in updFx; they are simply not drawn
+    anywhere the player is reading something else. */
+ if(scene==='play'||scene==='break')texts.forEach(t=>{const a=t.t/t.life;
   if(t.world){const[x,y]=proj(t.x,t.y+a*30,t.z);txt(t.s,x,y,8,t.col,'center')}
   else{const sz=t.t<.12?Math.max(8,Math.round(t.size*t.t/.12)):t.size;txt(t.s,W/2,82-sz/2,sz,t.col,'center')}});
  if(keys.KeyC)drawDebug();
- if(scene!=='title')drawHUD();
- if(scene==='title'){
-  ctx.fillStyle='rgba(8,4,18,.55)';ctx.fillRect(0,0,W,H);
-  txt('HOOP JAM',W/2,44,24,'#ffd23f','center');txt('2 ON 2 ARCADE BASKETBALL',W/2,76,8,'#d58cff','center');
-  ['1 PLAYER VS CPU','2 PLAYERS VS'].forEach((s,i)=>txt((menuSel===i?'> ':'  ')+s,W/2,112+i*18,8,menuSel===i?'#fff':'#8a7aa8','center'));
-  txt('STAGE '+(stage+1)+'/'+PLATE_SRC.length+'   [5-8] STAGE   [1-4] TEAM',W/2,150,5,'#7de0ff','center');
-  if((time*2|0)%2)txt('PRESS ENTER',W/2,170,8,'#ff5560','center');
+ if(scene==='play'||scene==='break'||scene==='over')drawHUD();
+ if(scene==='splash'||scene==='title'||scene==='modes'||scene==='arena'||scene==='rules'){
+  /* ONE VEIL FOR THE WHOLE FRONT END, and it deepens as you go in. The court is
+     a busy photograph and hand-drawn lettering carries no shadow of its own, so
+     without this the words sit down in the gravel. The splash keeps it light
+     because there the place IS the picture; the lists darken it because by then
+     the picture is only context. */
+  ctx.fillStyle='rgba(8,4,18,'+(scene==='splash'?.42:scene==='rules'?.86:.66)+')';ctx.fillRect(0,0,W,H);
+  /* THE LOGO IS ONE FRAME AT TWO POSES and `logoA` says where between them it
+     is. Both screens read the same pair of poses, so there is no second set of
+     numbers to forget to move when either is tuned. */
+  const L=(a,b)=>a+(b-a)*logoA,
+        ly=L(LOGO_SPLASH.y,LOGO_MENU.y),lsc=L(LOGO_SPLASH.sc,LOGO_MENU.sc),
+        fade=scene==='splash'?clamp((splashT-SPLASH_HOLD)/SPLASH_FADE,0,1):1;
+  /* ⚠️ THE LOGO IS ONLY ON THE TWO SCREENS WITH NOTHING ELSE AT THE TOP. The
+     mode list and the arena list each carry their own drawn heading, and the
+     logo sat straight on top of both -- the veil is shared, the logo is not. */
+  if(scene==='splash'||scene==='title'){
+   ctx.save();ctx.globalAlpha=fade;drawWord('logo',W/2,ly,lsc);ctx.restore();}
+ }
+ if(scene==='splash'){
+  if(fadeBlink()&&splashT>SPLASH_HOLD*.5)txt('PRESS ENTER',W/2,204,8,'#ff5560','center');
+ }else if(scene==='title'){
+  /* THE CURSOR IS DRAWN ART, SO IT IS HUNG OFF THE LINE IT POINTS AT rather
+     than parked in a fixed column: the three words are different widths and a
+     column would leave it floating away from the short ones. drawWord hands
+     back the width it just drew, which is the only measurement needed. */
+  MENU.forEach((it,i)=>{
+   const y=MENU_TOP+i*MENU_PITCH,on=menuSel===i;
+   ctx.save();ctx.globalAlpha=on?1:.55;
+   const w=drawWord(it.art,W/2,y);
+   if(on)drawWord('cursor',W/2-w*.5-CURSOR_GAP,y+2,1,'right');
+   ctx.restore();
+  });
+  txt('[1-4] TEAM',W/2,208,5,'#7de0ff','center');
+ }else if(scene==='modes'){
+  drawWord('modoDeJogo',W/2,MODE_HEAD);
+  MODES.forEach((it,i)=>{
+   const y=MODE_TOP+i*MODE_PITCH,on=modeSel===i;
+   ctx.save();ctx.globalAlpha=on?1:.55;
+   const w=drawWord(it.art,W/2,y);
+   if(on)drawWord('cursor',W/2-w*.5-CURSOR_GAP,y+2,1,'right');
+   ctx.restore();
+  });
+ }else if(scene==='rules'){
+  drawRules();
+ }else if(scene==='arena'){
+  drawWord('escolhaArena',W/2,MODE_HEAD);
+  // no digits were drawn on any of the five sheets, so the count stays set type
+  txt((stage+1)+' / '+PLATE_SRC.length,W/2,150,16,'#ffd23f','center');
+  if(fadeBlink())txt('UP / DOWN',W/2,186,8,'#7de0ff','center');
  }else if(scene==='break'){
   ctx.fillStyle='rgba(8,4,18,.6)';ctx.fillRect(0,60,W,80);
   txt(quarter===3?'HALFTIME':quarter>4?'END OF REGULATION':'END OF Q'+(quarter-1),W/2,74,12,'#ffd23f','center');
