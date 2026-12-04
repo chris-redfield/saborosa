@@ -242,7 +242,7 @@ function setLineup(home,away){
 }
 setLineup(LINEUP[0],LINEUP[1]);
 P[0].mark=P[2];P[2].mark=P[0];P[1].mark=P[3];P[3].mark=P[1];
-const ball={x:470,y:40,z:250,vx:0,vy:0,vz:0,owner:null,st:'loose',rimmed:false,tried:new Set()};
+const ball={x:470,y:40,z:250,vx:0,vy:0,vz:0,owner:null,st:'loose',rimmed:false,sq:0,tried:new Set()};
 
 // ================= HELPERS =================
 const hoopOf=t=>HOOPS[ATT[t]];
@@ -462,7 +462,18 @@ function shove(p){
     `down` on a body 300px off the ground, and strip the ball on the way -- the
     mid-air ball loss again, wearing the other button. `airborne` covers all
     four and keeps this in step with the steal rule and with the drawing. */
- for(const o of opps(p))if(o.down<=0&&!airborne(o)&&o.inb<=0){const d=dist2(o,p);if(d<best){best=d;tgt=o}}
+ /* ⚠️ THE BALL CARRIER WINS THE TIE, and before this it did not -- the shove
+    simply took the NEAREST opponent in range. Stand between the two of them,
+    which is where a defender stands, and turbo+K body-checked whichever one
+    happened to be a few pixels closer: you flattened the man without the ball
+    and the ball never moved. Only `ball.owner===tgt` strips it, so picking the
+    wrong man is a shove that does everything except the thing it is for.
+    Range is unchanged (40) and so is everything else -- if the carrier is out
+    of reach, the nearest body is still the target. */
+ for(const o of opps(p))if(o.down<=0&&!airborne(o)&&o.inb<=0){
+  const d=dist2(o,p);if(d>=40)continue;
+  if(ball.owner===o){if(tgt!==ball.owner||d<best){best=d;tgt=o}}
+  else if(tgt!==ball.owner&&d<best){best=d;tgt=o}}
  /* ⚠️ SAME CHARGE-BEFORE-VALIDATE BUG AS steal, and here it also burned 15
     TURBO on a swing at empty air. Find the target first; pay only if there is one.
     A miss still plays the shove and costs WHIFF_CD, and costs no turbo. */
@@ -588,6 +599,7 @@ function separate(){
 }
 function updBall(dt){
  const b=ball;
+ b.sq=Math.max(0,b.sq-dt*7);   // ~1/7s to round out again
  if(b.st==='held'){const o=b.owner;b.x=o.x+o.face*10;b.z=o.z+2;
   b.y=(o.st==='run'&&o.down<=0)?o.y+5+Math.abs(Math.sin(time*9))*Math.min(30,o.h*.45):o.y+o.h+(o.st==='dunk'||o.st==='hang'?12:6);return}
  if(b.st==='shot'){
@@ -611,7 +623,12 @@ function updBall(dt){
   return}
  // loose or dead
  b.vy-=G*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;
- if(b.y<5){b.y=5;if(b.vy<-70){b.vy=-b.vy*.6;b.vx*=.85;b.vz*=.85;SFX.bounce()}else{b.vy=0;b.vx*=1-3*dt;b.vz*=1-3*dt}}
+ /* THE SQUASH IS SET HERE AND NOWHERE ELSE, and it is set from the speed the
+    ball arrives at, so a lob flattens and a ball dribbling to a stop barely
+    dents. The floor is the only thing in this game that squashes it: a shot
+    never touches the rim (it is resolved before it leaves the hand) and a
+    catch takes the ball out of flight, so there is no second impact to miss. */
+ if(b.y<5){b.y=5;if(b.vy<-70){b.sq=clamp(-b.vy/300,.3,1);b.vy=-b.vy*.6;b.vx*=.85;b.vz*=.85;SFX.bounce()}else{b.vy=0;b.vx*=1-3*dt;b.vz*=1-3*dt}}
  if(b.x<5||b.x>935){b.x=clamp(b.x,5,935);b.vx*=-.5}
  if(b.z<5||b.z>495){b.z=clamp(b.z,5,495);b.vz*=-.5}
  if(b.st==='loose'){
@@ -710,6 +727,54 @@ const ESP_META={"espeto":[[0,0,162,171,88.4,155.8],[303,0,167,163,82.9,148.2],[6
 Object.assign(SPR_META,ESP_META);
 const FRU_META={"laranja":[[2,2,77,90,36.7,87.0],[81,2,77,90,40.4,87.0],[160,2,78,90,42.8,87.0],[240,2,83,75,45.0,72.0],[325,2,78,99,43.1,96.0],[405,2,77,115,42.4,112.0],[484,2,77,99,43.0,96.0],[563,2,83,75,45.3,72.0],[648,2,83,75,42.4,72.0]],"berinjela":[[2,119,79,117,41.6,114.0],[83,119,79,117,42.5,114.0],[164,119,79,117,43.0,114.0],[245,119,83,90,44.4,88.0],[330,119,79,117,42.2,114.0],[411,119,76,136,38.8,132.0],[489,119,79,117,42.7,114.0],[570,119,83,90,43.9,88.0],[655,119,83,99,43.5,96.0]]};
 Object.assign(SPR_META,FRU_META);
+/* THE HOOP AND THE BALL ARE DRAWN ART NOW, not canvas primitives. Both come off
+   saborosa-basquetito-poster-02 via tools/build-hoops-gear.py, which also
+   verified the two facts this wiring leans on: the poster's right-hand hoop is a
+   PIXEL-EXACT MIRROR of its left, so one frame is cut and `d` flips it, and the
+   poster's six basketballs are ONE DRAWING at four vertical squashes (the last
+   two are mirrors of the middle two), so four frames are cut and they are a
+   SQUASH CYCLE rather than six balls.
+
+   ⚠️ THE HOOP IS SCALED BY RIM HEIGHT, NOT BY RIM WIDTH. The drawing is a
+   cartoon: its opening comes out 34 world units across where the old primitive
+   drew 18. Nothing breaks, because the rim's width was never load-bearing --
+   a shot is decided before it leaves the hand (`launch`'s `made`) and the ball
+   is steered to h.x,h.z, so no code ever asked how wide the rim was. What IS
+   load-bearing is RIM_Y: dunk height, shot arcs and the block reach are all
+   measured against it. So the scale is "put the drawn rim RIM_Y above the floor
+   it stands on", and GEAR_DROP is the gap between those two in frame pixels.
+   Move RIM_Y and the hoop re-scales itself. */
+const GEAR_IMG=new Image();GEAR_IMG.src='../assets-v2/hoops-dungeon/hoops-gear.png';
+// pasted from assets-v2/hoops-dungeon/hoops-gear.js -- regenerate, do not hand-edit
+// [sx,sy,w,h,ax,ay]; the anchor is the RIM HOLE's centre on the hoop and
+// the ball's own centre on a ball.
+const GEAR_META={"hoop":[2,2,385,520,311.8,168.7],"ball":[[2,526,96,97,48.0,48.5],[100,526,96,92,48.0,46.0],[198,526,96,86,48.0,43.0],[296,526,96,77,48.0,38.5]]};
+// floor line and pole centre, in the hoop frame's own pixels. The game turns
+// GEAR_DROP into world units by dividing RIM_Y by it, which is the hoop's
+// whole scale: the rim is drawn this far above the floor it stands on.
+const GEAR_DROP=351.0, GEAR_POLE_X=39.9;
+// the ring's opening in the same pixels, across and deep. The net is tied to
+// these: a net drawn from the game's own projection instead would sit at a
+// slightly different squash than the ring the artist drew, and show it.
+// ...and the whole ring's depth including its ink, which is what the net
+// hides behind: nothing between the hole and this is see-through.
+const GEAR_RIM_W=119.4, GEAR_RIM_H=33.7, GEAR_RIM_OH=60.0;
+// ball frames: roundest first, flattest last -- the squash, as drawn.
+
+/* WORLD UNITS PER FRAME PIXEL for the hoop -- the whole of its scale, and it is
+   derived, not chosen. Read it as: the rim is drawn GEAR_DROP px above its own
+   floor, and in the world that distance is RIM_Y. */
+const HOOP_UNIT=RIM_Y/GEAR_DROP;
+/* HOW WIDE THE DRAWN BALL IS, in world units, and the ball's one knob.
+   It CANNOT be measured off the poster the way the hoop is: the hoop and the
+   balls are two objects posed on a page at presentation size, not one pack at
+   one scale, so the poster's ball-to-hoop ratio is a layout accident and means
+   nothing. It is set against the hoop's OPENING instead -- GEAR_RIM_W comes out
+   at 34 world units and a real ball is a little over half its rim, which is the
+   proportion the drawing itself is built on. Raise or lower this one number to
+   resize the ball; nothing else reads it, and the ball's PHYSICS does not read
+   it at all (the old radius 5 only ever drew a circle). */
+const BALL_W=18;
 // WHICH SHEET EACH PACK LIVES ON.
 const SPR_SHEET={coco:SPR_IMG,strong:SPR_IMG,barata2:SPR_IMG,barata:SPR_IMG,
                  laranja:FRU_IMG,berinjela:FRU_IMG,
@@ -1314,7 +1379,12 @@ function drawCourtLines(){
   path([[bx,13],...arcPts(h.x,h.z,THREE,a0,a0+d*Math.PI),[bx,487]]);ctx.stroke()});
  ctx.restore();
 }
-function drawHoop(h){
+/* THE OLD DRAWN-IN-CODE HOOP, kept ONLY as what shows while hoops-gear.png is
+   still arriving -- a few frames at most. It is deliberately untouched, net and
+   all, rather than trimmed to match the art: its job is to be a hoop, not to be
+   the same hoop. drawHoop below hands over to it the moment the sheet is ready.
+   (The sheet carries NO NET; the drawing is a bare ring, so the net goes.) */
+function drawHoopInk(h){
  const d=h.x<470?1:-1,px=h.x-d*62,bx=h.x-d*14;
  const P2=(x,y,z)=>proj(x,y,z);
  // base and pole
@@ -1342,6 +1412,87 @@ function drawHoop(h){
  ctx.strokeStyle='#ff6a1a';ctx.lineWidth=2;ctx.beginPath();
  for(let i=0;i<=20;i++){const an=i/20*Math.PI*2,[q,w]=P2(h.x+Math.cos(an)*9,RIM_Y,h.z+Math.sin(an)*9);i?ctx.lineTo(q,w):ctx.moveTo(q,w)}
  ctx.stroke();ctx.lineWidth=1;
+}
+function drawHoop(h){
+ const d=h.x<470?1:-1;
+ if(!GEAR_IMG.complete||!GEAR_IMG.naturalWidth){drawHoopInk(h);return}
+ const[sx,sy,w,ht,ax,ay]=GEAR_META.hoop,[px,py,s]=proj(h.x,RIM_Y,h.z),k=HOOP_UNIT*s;
+ /* The anchor is the rim HOLE, so this translate puts the gap the ball falls
+    through exactly on the world rim; everything else in the frame -- board,
+    pole, base -- hangs off that one agreement. The flip is about the same
+    point, which is why the far hoop needs no second set of numbers. */
+ ctx.save();ctx.translate(px,py);ctx.scale(d,1);ctx.imageSmoothingEnabled=true;
+ ctx.drawImage(GEAR_IMG,sx,sy,w,ht,-ax*k,-ay*k,w*k,ht*k);ctx.restore();
+ drawNet(px,py,k);
+}
+/* THE NET, WHICH THE DRAWING DOES NOT HAVE. The poster's hoop is a bare ring, so
+   this is the one part of the hoop still drawn in code -- asked for after seeing
+   the art in play.
+
+   ⚠️ IT HANGS OFF THE RING AS DRAWN, NOT OFF THE GAME'S OWN PROJECTION. The two
+   do not agree: the artist's ring reads 119.4 x 33.7 (a squash of .28) where
+   proj() would foreshorten a flat circle to .33. Three pixels, and three pixels
+   is the whole depth of the ellipse -- a net built from the game's own numbers
+   sits visibly inside the ink on one side and outside it on the other. So the
+   mouth comes from GEAR_RIM_W/GEAR_RIM_H and the same k the hoop was drawn at,
+   which means it tracks the art through a re-cut, a rescale and the flip for
+   free. (No flip is needed here: the anchor IS the mouth's centre and the mouth
+   is symmetric about it.)
+
+   The numbers below are proportions of the mouth, not pixels, for the same
+   reason -- the net is small because it is asked to be small, and `drop` is the
+   one knob for that. */
+const NET={strands:10,drop:1.25,tuck:.5,twist:.55,rings:2};
+/* ⚠️ WE ARE LOOKING DOWN INTO THE HOOP, SO MOST OF THE NET IS HIDDEN, and the
+   first version got this exactly backwards. It drew all ten strands over the
+   top of everything, including the ones tied to the FAR side of the ring --
+   which from above hang down BEHIND the ring's near ink and cannot be seen.
+   Strands from the far rim crossing in front of the near rim is the view you
+   get from UNDERNEATH a basket, and that is what it looked like.
+
+   So the net is drawn against where it can actually be seen, which is exactly
+   two places and nowhere else:
+     1. THROUGH THE HOLE -- the far wall, framed by the ring's opening.
+     2. BELOW THE RING -- everything that hangs clear of the ink.
+   Between those two lies the ring's near ink, which is solid. That band is
+   wide: the ring reads GEAR_RIM_OH deep around a GEAR_RIM_H opening, so about
+   13 frame px of it on each side, and a strand crossing it must vanish.
+   Clipping the same mesh twice and letting the two unions overlap is the whole
+   trick; no strand needs to know which half it belongs to.
+
+   `drop` is the net's length as a multiple of the ring's RADIUS, which is how
+   long a net is in rim-radii -- a real one is about 1.8. 1.25 is short on
+   purpose, and short is also most of what survives the clipping, so this is the
+   knob to turn if the net wants to be more or less visible. */
+function drawNet(cx,cy,k){
+ const rx=GEAR_RIM_W*.5*k,ry=GEAR_RIM_H*.5*k,oy=GEAR_RIM_OH*.5*k,dy=rx*NET.drop;
+ // a point on the net's surface: `a` picks the strand, `u` runs 0..1 down it.
+ // The taper and the twist are both in u, so the mesh is one surface and the
+ // rings and the strands cannot disagree about where it is.
+ const nx=(a,u)=>cx+Math.cos(a+NET.twist*u)*rx*(1-(1-NET.tuck)*u),
+       ny=(a,u)=>cy+Math.sin(a+NET.twist*u)*ry*(1-(1-NET.tuck)*u)+dy*u;
+ const mesh=()=>{
+  ctx.beginPath();
+  for(let i=0;i<NET.strands;i++){const a=i/NET.strands*Math.PI*2;
+   ctx.moveTo(nx(a,0),ny(a,0));
+   for(let j=1;j<=4;j++)ctx.lineTo(nx(a,j/4),ny(a,j/4));}
+  /* THE HOOPS ROUND THE MESH, and they are what says "from above" rather than
+     "from the side": seen down the funnel they read as rings inside rings. */
+  for(let r=1;r<=NET.rings;r++){const u=r/NET.rings;
+   ctx.moveTo(nx(0,u),ny(0,u));
+   for(let i=1;i<=18;i++)ctx.lineTo(nx(i/18*Math.PI*2,u),ny(i/18*Math.PI*2,u));}
+  ctx.stroke();
+ };
+ ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
+ for(let pass=0;pass<2;pass++){
+  // dark under, white over: the strands have to read over the pale wall and the
+  // bright court alike, and one pixel of dark is cheaper than an outline pass.
+  ctx.strokeStyle=pass?'#fff':'rgba(0,0,0,.55)';
+  ctx.lineWidth=Math.max(1,k*(pass?1.6:3));
+  ctx.save();ctx.beginPath();ctx.ellipse(cx,cy,rx,ry,0,0,Math.PI*2);ctx.clip();mesh();ctx.restore();
+  ctx.save();ctx.beginPath();ctx.rect(cx-rx*2,cy+oy,rx*4,dy+ry*4);ctx.clip();mesh();ctx.restore();
+ }
+ ctx.restore();
 }
 function dither(cx,cy,w,h,col){ctx.fillStyle=col;for(let y=-h;y<=h;y++)for(let x=-w;x<=w;x++){if((x+y)&1)continue;if(x*x/(w*w)+y*y/(h*h)>1)continue;ctx.fillRect(cx+x,cy+y,1,1)}}
 function drawPlayer(p){
@@ -1378,9 +1529,26 @@ function drawExtras(p,px,py,s){
  if(p.ctrl>=0){const c=p.ctrl?'#4ad8ff':'#ffe14a',ty=Math.round(py-(p.h+10)*s)-6,tx=Math.round(px);
   ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(tx-3,ty-3);ctx.lineTo(tx+3,ty-3);ctx.lineTo(tx,ty+1);ctx.fill();txt(String(p.ctrl+1),tx,ty-12,8,c,'center')}
 }
+/* THE BALL, AND THE SQUASH IS THE ART'S OWN. The poster's six balls are one
+   drawing at four heights, so the frames are not a spin and not variants -- they
+   are a ball flattening and coming back. The only moment in this game that means
+   anything is the floor bounce, so `b.sq` is set to 1 on impact in updBall and
+   decays, and the frame index is just how much of that is left.
+
+   ⚠️ IT IS DRAWN FROM THE BOTTOM UP, not from its centre. `b.y` is where the
+   ball's underside is -- the old circle sat at `y-r` for the same reason -- and
+   anchoring the bottom is also what makes the squash read: a flattening ball
+   keeps its contact with the floor and loses height off the top. Centre it and
+   it would sink into the court on every bounce. */
 function drawBall(){
- const b=ball,[x,y,s]=proj(b.x,b.y,b.z),r=Math.max(2,5*s);
- if(!b.owner){const[gx,gy]=proj(b.x,0,b.z);dither(Math.round(gx),Math.round(gy),Math.round(5*s),Math.max(1,Math.round(2*s)),'rgba(0,0,0,.5)')}
+ const b=ball,[x,y,s]=proj(b.x,b.y,b.z),r=Math.max(2,BALL_W*.5*s);
+ if(!b.owner){const[gx,gy]=proj(b.x,0,b.z);dither(Math.round(gx),Math.round(gy),Math.round(BALL_W*.5*s),Math.max(1,Math.round(BALL_W*.2*s)),'rgba(0,0,0,.5)')}
+ const F=GEAR_META.ball,fr=F[Math.min(F.length-1,Math.round(clamp(b.sq||0,0,1)*(F.length-1)))];
+ if(GEAR_IMG.complete&&GEAR_IMG.naturalWidth){
+  const k=BALL_W*s/fr[2];
+  ctx.imageSmoothingEnabled=true;
+  ctx.drawImage(GEAR_IMG,fr[0],fr[1],fr[2],fr[3],x-fr[2]*k*.5,y-fr[3]*k,fr[2]*k,fr[3]*k);
+  return}
  ctx.fillStyle='#ef7d22';ctx.beginPath();ctx.arc(Math.round(x),Math.round(y-r),r,0,7);ctx.fill();
  ctx.fillStyle='#5a2a08';ctx.fillRect(Math.round(x-r),Math.round(y-r),Math.round(r*2),1);
  ctx.fillStyle='#ffc58a';ctx.fillRect(Math.round(x-r*.4),Math.round(y-r*1.6),1,1);
