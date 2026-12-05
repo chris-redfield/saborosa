@@ -509,7 +509,7 @@ function onKey(code){
   /* The arena list IS the stage swap, so this leans on setStage rather than
      holding a second idea of which arena is chosen: the plate behind the
      heading is the preview, and leaving the screen leaves it picked. */
-  if(UP||DOWN){setStage((stage+(DOWN?1:PLATE_SRC.length-1))%PLATE_SRC.length,true);SFX.pass()}
+  if(UP||DOWN){attractLocked=true;setStage((stage+(DOWN?1:PLATE_SRC.length-1))%PLATE_SRC.length,true);SFX.pass()}
   if(OK||BACK){scene='title';SFX.pass()}
  }else if(scene==='over'){if(OK)afterMatch()}
  else if(scene==='zeramento'){if(OK)zeraPress()}
@@ -525,9 +525,10 @@ function onKey(code){
     The opponent follows one rule: it stays whoever it was, and if you have just
     picked THEM, the two sides simply trade places. So nobody ever plays a mirror
     match and no third team is dragged on unasked. */
- if(code in STAGE_KEYS)setStage(STAGE_KEYS[code],true);
+ if(code in STAGE_KEYS){attractLocked=true;setStage(STAGE_KEYS[code],true)}
  const pick=TEAM_KEYS[code];
  if(pick){
+  attractLocked=true;
   const away=pick===LINEUP[1]?LINEUP[0]:LINEUP[1];
   setLineup(pick,away);
   sayParts([{art:ROSTERS[pick].art},{txt:'  VS  ',col:'#fff'},{art:ROSTERS[away].art}],
@@ -989,6 +990,11 @@ function update(dt){
  /* THE ENDING'S CLOCK. Its blips are fired from here rather than from the
     draw, so a dropped frame cannot swallow a beat; zeraPress moves the
     counter itself when it skips, so a skip cannot fire all six at once. */
+ /* The shuffle only runs on the scenes where the court is the BACKDROP.
+    'arena' is deliberately not among them: that screen is the stage
+    preview, and swapping the thing being previewed is the one place this
+    would be actively wrong. */
+ if(!attractLocked&&ATTRACT_SCENES.includes(scene)&&(attractT+=dt)>=ATTRACT_EVERY)shuffleAttract(false);
  if(scene==='zeramento'){zeraT+=dt;
   while(zeraBeat+1<ZERA_PIECES.length&&zeraT>=zeraBeatAt(zeraBeat+1)){zeraBeat++;SFX.pass()}
   if(!zeraCheered&&zeraT>=ZERA_SWAP_AT){zeraCheered=true;SFX.cheer()}}
@@ -1847,7 +1853,51 @@ function setStage(i,announce){
             if(stage===i){plate.src=u;plate.load()}})
   .catch(()=>{if(stage===i){plate.src=PLATE_SRC[i];plate.load()}});
 }
-setStage(0,false);
+/* ================= THE ATTRACT SHUFFLE ================= 2026-12-05.
+   The demo match behind the front end picks BOTH teams and the arena at
+   random when the game loads, and picks again every 30 seconds while nobody
+   is playing. Asked for so the menu is not always the same two coconuts on
+   the same court.
+
+   ⚠️ IT DOES NOT TOUCH THE MUSIC, and it gets that for free rather than by
+   suppressing anything: `musicForScene` reads `stage` ONLY on 'play' and
+   'break', so a stage swap out here cannot reach the track. If that function
+   ever starts reading `stage` on a front-end scene, this starts swapping
+   songs mid-menu and the cause will not be obvious from here.
+
+   ⚠️ AND IT YIELDS TO A CHOICE, FOR THE REST OF THE SESSION. The arena
+   screen's whole point is that the plate behind it is a preview and leaving
+   it leaves the stage picked; 1-4 and 5-8 pick a team and a stage outright.
+   A shuffle that kept firing would quietly undo any of those thirty seconds
+   later, which does not read as a shuffle -- it reads as the game ignoring
+   you. `attractLocked` is set by every one of those paths.
+
+   ⚠️ THE FIRST PICK HAPPENS HERE, NOT AT THE BOTTOM OF THE FILE, because the
+   call it replaces -- `setStage(0,false)` -- is what fetches the opening
+   plate. Shuffling after it would put a second 5.5MB blob in flight on load
+   and throw one of the two away. For the same reason `first` draws the arena
+   from ALL of them: every later pick excludes the one already showing, since
+   setStage early-returns on a stage it is already holding and the swap would
+   silently not happen. */
+const ATTRACT_EVERY=30;
+const ATTRACT_SCENES=['splash','title','modes','rules'];
+let attractT=0,attractLocked=false;
+const attractPick=a=>a[Math.floor(Math.random()*a.length)];
+function shuffleAttract(first){
+ const names=Object.keys(ROSTERS);
+ let a,b,n=0;
+ /* Never a mirror -- the rest of this file is careful that none exists outside
+    story mode's third match -- and never a re-roll of the pair already on,
+    which would spend a tick looking like nothing happened. */
+ do{a=attractPick(names);b=attractPick(names)}
+ while((a===b||(!first&&a===LINEUP[0]&&b===LINEUP[1]))&&++n<60);
+ setLineup(a,b);
+ const pool=[];
+ for(let i=0;i<PLATE_SRC.length;i++)if(first||i!==stage)pool.push(i);
+ setStage(attractPick(pool),false);
+ attractT=0;
+}
+shuffleAttract(true);
 
 /* THE PARALLAX IS CLAMPED TO THE PAN THE CLIP ACTUALLY HOLDS. A clip too short
    for the parallax asked for degrades to a WEAKER parallax -- never to a backdrop
