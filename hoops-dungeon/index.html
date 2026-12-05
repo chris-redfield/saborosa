@@ -50,6 +50,9 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden}
    Both bled 1% past every edge so the shake transform cannot expose the black
    behind. */
 #plate{position:absolute;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;z-index:0}
+/* The ending's film, hidden exactly as #plate is and for the same reason: it
+   is a decoder, and a display:none video is not reliably decoded. */
+#endv{position:absolute;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;z-index:0}
 #plateC{position:absolute;left:-1%;top:-1%;width:102%;height:102%;z-index:0;pointer-events:none}
 /* ⚠️ NO image-rendering OVERRIDE ANY MORE. It was `pixelated`, which was right
    when the backing store was 800x450 and the browser was blowing it up by some
@@ -71,6 +74,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden}
 <body>
 <div id="stage">
 <video id="plate" muted playsinline preload="auto"></video>
+<video id="endv" muted playsinline preload="auto" loop></video>
 <canvas id="plateC" width="848" height="478"></canvas>
 <canvas id="c" width="1280" height="720"></canvas>
 <div id="touch"><div id="stick"><div id="knob"></div></div>
@@ -241,6 +245,13 @@ let runMatch=-1;   /* -1 means an exhibition; 0..n-1 is which match of the run *
 const MIRROR_HUD='#7de0ff';
 function startMatch(i){
  runMatch=i;
+ /* ⚠️ THE ENDING'S FILM IS FETCHED WHEN THE RUN STARTS -- not at page load,
+    and not when it is needed. The arena plates are already on-demand for
+    the first half of that reason: 6.5MB on every page load is paid by every
+    player who never finishes a run. The second half is why it is not left
+    until the ending either -- that would open on black while it buffered.
+    Four matches is a generous head start. */
+ if(i===0&&!endv.src)endv.src=SRC.endVid;
  const foe=STORY[i];
  diff=storyDiff(i);
  /* ⚠️ announce=false: setStage would shout "STAGE 2" over the top of the line
@@ -438,7 +449,41 @@ const TEAM_KEYS={Digit1:'BATIDÃO',Digit2:'SABOROSA',Digit3:'DA RUA DE TRÁS',Di
    in play it is a swap. */
 const STAGE_KEYS={Digit5:0,Digit6:1,Digit7:2,Digit8:3,
                   Numpad5:0,Numpad6:1,Numpad7:2,Numpad8:3};
+/* ================= THE ENDING CHEAT ================= 2026-12-05.
+   Type ZERA on the TITLE screen and the ending plays. Asked for while it was
+   being built, and the reason is the whole justification: the ending is four
+   matches deep, and nobody tunes a six-beat animation by PLAYING to it twice.
+
+   ⚠️ READ AT THE VERY TOP OF onKey AND NOWHERE ELSE. The beat 'em up's own
+   unlock (pause + SABOROSA) was broken for a session by being recorded AFTER a
+   branch that returns -- two of its letters are movement keys, so the word
+   could never be completed. None of Z E R A is bound on the title today, and
+   this still goes first, because "today" is the part of that sentence which
+   stops being true.
+
+   ⚠️ ARMED ONLY ON THE TITLE, and the buffer is dropped the moment the scene
+   is anything else. Recording everywhere and testing here looks identical from
+   the input side and is not: the letters would pile up during a match, so
+   typing it while playing and then losing would fire it on the title.
+
+   ⚠️ IT GOES THROUGH THE REAL DOOR -- afterMatch, exactly as the fourth win
+   does. Setting scene='zeramento' by hand would start the film with none of
+   the state the run leaves behind, and would be testing a path the game never
+   takes. startEnding's own fallback is what fetches the clip here, since
+   startMatch(0) never ran to do it. */
+const ZERA_CODE='ZERA';
+let zeraBuf='';
+function takeZeraCheat(code){
+ if(scene!=='title'){zeraBuf='';return false}
+ const m=/^Key([A-Z])$/.exec(code);
+ zeraBuf=(m?zeraBuf+m[1]:'').slice(-ZERA_CODE.length);
+ if(zeraBuf!==ZERA_CODE)return false;
+ zeraBuf='';SFX.swish();
+ runMatch=STORY.length-1;SC=[9,0];afterMatch();
+ return true;
+}
 function onKey(code){
+ if(takeZeraCheat(code))return;
  /* ONE SET OF NAMES FOR "UP", "DOWN" AND "YES" ACROSS EVERY FRONT-END SCREEN.
     Spelling them inline per screen is how a menu ends up answering Enter on one
     page and only Space on the next. */
@@ -467,7 +512,7 @@ function onKey(code){
   if(UP||DOWN){setStage((stage+(DOWN?1:PLATE_SRC.length-1))%PLATE_SRC.length,true);SFX.pass()}
   if(OK||BACK){scene='title';SFX.pass()}
  }else if(scene==='over'){if(OK)afterMatch()}
- else if(scene==='zeramento'){if(OK){runMatch=-1;toTitle()}}
+ else if(scene==='zeramento'){if(OK)zeraPress()}
  else if(scene==='play'&&(code==='KeyP'||code==='Escape'))paused=!paused;
  // ⚠️ NOT inside the scene chain above -- the markings are worth toggling while
  // paused too, which is when you are actually looking at the floor.
@@ -497,7 +542,7 @@ function menuTap(){
  else if(scene==='modes')startGame(MODES[modeSel].m);
  else if(scene==='arena'||scene==='rules')scene='title';
  else if(scene==='over')afterMatch();
- else if(scene==='zeramento'){runMatch=-1;toTitle()}
+ else if(scene==='zeramento')zeraPress();
  else if(paused)paused=false;
 }
 function toTitle(){scene='title';mode=0;menuSel=0;runMatch=-1;P.forEach(p=>p.ctrl=-1);SC=[0,0];tipoff(0)}
@@ -509,7 +554,7 @@ function afterMatch(){
  if(runMatch<0)return toTitle();
  if(SC[0]<=SC[1])return toTitle();                  /* beaten: the run is over */
  if(runMatch+1<STORY.length)return startMatch(runMatch+1);
- scene='zeramento';                                  /* all four: the zeramento */
+ scene='zeramento';startEnding();                    /* all four: the zeramento */
 }
 function startGame(m){
  mode=m;SC=[0,0];quarter=1;clock=QLEN;scene='play';paused=false;
@@ -941,6 +986,12 @@ function update(dt){
     rather than set, so leaving the menu for the game and coming back does not
     snap the logo, and a press during the hold slides it up instead of cutting. */
  if(scene==='logo'||scene==='splash')splashT+=dt;
+ /* THE ENDING'S CLOCK. Its blips are fired from here rather than from the
+    draw, so a dropped frame cannot swallow a beat; zeraPress moves the
+    counter itself when it skips, so a skip cannot fire all six at once. */
+ if(scene==='zeramento'){zeraT+=dt;
+  while(zeraBeat+1<ZERA_PIECES.length&&zeraT>=zeraBeatAt(zeraBeat+1)){zeraBeat++;SFX.pass()}
+  if(!zeraCheered&&zeraT>=ZERA_SWAP_AT){zeraCheered=true;SFX.cheer()}}
  if(scene==='logo'){
   /* ⚠️ IT WAITS FOR A PRESS NOW -- it used to leave on its own after holdMs,
      which is what the beat 'em up's logo.js does and why it was ported that
@@ -1003,6 +1054,9 @@ const SRC={
  words:'../assets-v2/hoops-dungeon/hoops-words.png',
  dunk:'../assets-v2/hoops-dungeon/hoops-dunk.png',
  names:'../assets-v2/hoops-dungeon/hoops-names.png',
+ endVid:'../assets-v2/hoops-dungeon/ending-video-clean.mp4',
+ zera1:'../assets-v2/hoops-dungeon/saborosa-basquetito-zera-01.png',
+ zera2:'../assets-v2/hoops-dungeon/saborosa-basquetito-zera-02.png',
  vermin:['001','002','003'].map(n=>'../assets-v2/flying-dungeon/game-over/saborosa-natureza-vermes-'+n+'.webp')
 };
 const FRU_IMG=new Image();FRU_IMG.src=SRC.frutas;
@@ -1292,12 +1346,132 @@ const fadeBlink=()=>(time*2|0)%2===0;
    from texto-03, and the `4 / 4` out of batidão's tile family; the WORDS are
    still set type until texto-02 lands (VENCEU, FIM DE JOGO and the
    TIME ___ VENCEU phrase all live there). */
+/* ================= THE ENDING ================= 2026-12-05.
+   Beating the fourth team plays a FILMED ending -- a slow pan up a sky -- with
+   the artist's two hand-drawn cards revealed over it. It replaced an end card
+   that was the logo, a typed CAMPEÃO, the 4 / 4 tile and JOGAR DE NOVO?; only
+   the last of those survives, because the cards now say the rest and better.
+
+   ⚠️ THE CLIP IS A CROP OF `ending-video.mp4`, NOT THAT FILE. The master pans
+   along a row of real shops and two business signs (an academia and a record
+   shop) are legible in nearly every frame. Tracking both of them with a
+   per-frame homography over all 937 kept frames put their topmost pixel at
+   y=330 of 478 at the very highest, so ending-video-clean.mp4 keeps the top
+   320 rows and stretches them back to full height. THE VERTICAL SQUASH IS
+   DELIBERATE and it is the shape the artist asked for -- do not "fix" it by
+   letterboxing. The master's last 31 frames whip down to the street and are
+   dropped outright: no crop saves those, the shopfronts are at the TOP of them.
+
+   It is blitted into #plateC rather than drawn into #c. The clip is 848x478,
+   which IS that canvas's native size, so it lands 1:1 and the compositor does
+   the single smooth upscale -- #c is a 400x225 pixel grid and would stair-step
+   every cloud edge. */
+const ZERA1=new Image();ZERA1.src=SRC.zera1;
+const ZERA2=new Image();ZERA2.src=SRC.zera2;
+const endv=document.getElementById('endv');
+let zeraT=0,zeraBeat=-1,zeraCheered=false;
+/* ONE UNIT FOR BOTH CARDS, and this is the `one scale per pack` rule doing its
+   job across two files: the masters are different widths but BOTH ARE 2527
+   TALL, which is the artist telling us he drew them at one size. Fitting each
+   one to the screen on its own would have made the trophy a different scale
+   from the words that introduce it. */
+const ZERA_TOP=14,ZERA_UNIT=185/2527,ZERA_PROMPT=203;
+/* THE SIX PIECES OF CARD 01, IN THE ORDER THEY ARRIVE. Each is a list of
+   rectangles in MASTER pixels; the card is drawn whole and clipped to them, so
+   every piece stays exactly where it was drawn. Cut from the master's alpha:
+   25 ink components grouped into 6, verified to cover 100% of the ink with no
+   piece's rectangles overlapping another piece's ink.
+   ⚠️ CAMPEÃO! TAKES THREE RECTANGLES, NOT ONE. Its exclamation mark hangs down
+   to y=1485 and the brackets of (VOCÊ) start at y=1416, so the two lines share
+   a band. One bounding box per line would have shown the tops of the brackets
+   a beat early -- the third line's column is cut out of the second's box. */
+const ZERA_PIECES=[
+ ['parabens',[[806,246,2594,567]]],
+ ['campeao', [[596,829,2484,587],[596,1416,679,69],[2443,1416,637,69]]],
+ ['voce',    [[1275,1416,1168,482]]],
+ ['stars1',  [[85,1018,360,377],[3181,1170,263,306]]],
+ ['stars2',  [[400,1552,311,374],[2863,1598,319,302]]],
+ ['stars3',  [[890,1942,258,296],[2447,1951,274,294]]]];
+/* THE PACING, all in seconds. The stars come quicker than the words because
+   they are a flourish on a line that has already been read, not a third thing
+   to read. */
+const ZERA_FIRST=1,ZERA_LINE=.62,ZERA_STAR=.42,ZERA_POP=.22,ZERA_HOLD=1.5,ZERA_SWAP=.55;
+const zeraBeatAt=i=>ZERA_FIRST+Math.min(i,3)*ZERA_LINE+Math.max(0,i-3)*ZERA_STAR;
+const ZERA_SWAP_AT=zeraBeatAt(ZERA_PIECES.length-1)+ZERA_POP+ZERA_HOLD,
+      ZERA_DONE=ZERA_SWAP_AT+ZERA_SWAP;
+/* How the trophy hovers once it has landed: a slow sine on Y only. Set
+   ZERA_BOB_PX to 0 to pin it still. */
+const ZERA_BOB_PX=2.2,ZERA_BOB_HZ=.22;
+/* ⚠️ THE FILM IS RESET, NOT JUST PLAYED. A run can be won twice in one sitting,
+   and a video left at its end plays again from zero while one left part-way
+   through carries on from where it stopped -- two different endings from the
+   same call. #plateC is painted out at the same time because it is still
+   holding the last frame of the ARENA, and a stale court standing there while
+   the film buffers would read as the ending having hung. */
+function startEnding(){
+ zeraT=0;zeraBeat=-1;zeraCheered=false;
+ if(!endv.src)endv.src=SRC.endVid;   // belt and braces: never arrive with no source
+ pctx.fillStyle='#000';pctx.fillRect(0,0,plateC.width,plateC.height);
+ try{endv.currentTime=0}catch(e){}
+ const p=endv.play();if(p&&p.catch)p.catch(()=>{});
+}
+/* The ending's own keepPlateFrame, with the same guards for the same reason:
+   a blit from a video with no frame ready is a SILENT no-op, so "nothing new
+   to draw" and "hold what is there" have to be one code path. */
+function keepEndingFrame(){
+ if(endv.readyState<2||endv.seeking||!endv.videoWidth)return;
+ if(plateC.width!==endv.videoWidth){plateC.width=endv.videoWidth;plateC.height=endv.videoHeight}
+ pctx.drawImage(endv,0,0);
+}
+/* FIRST PRESS FINISHES THE SEQUENCE, SECOND ONE LEAVES. Going straight to the
+   title on one press would let an impatient first tap throw away the ending
+   the player just spent four matches earning. */
+function zeraPress(){
+ if(zeraT<ZERA_DONE){zeraT=ZERA_DONE;zeraBeat=ZERA_PIECES.length-1;zeraCheered=true;SFX.pass();return}
+ endv.pause();runMatch=-1;toTitle();
+}
 function drawZeramento(){
- ctx.fillStyle='rgba(8,4,18,.82)';ctx.fillRect(0,0,W,H);
- drawWord('logo',W/2,10,.52);
- txt('CAMPEÃO',W/2,118,16,'#ffd23f','center');
- ratio(STORY.length,STORY.length,W/2,142,16,'center');
- drawWord('jogarDeNovo',W/2,170,.8);
+ keepEndingFrame();
+ /* NOTHING IS WASHED OVER THE FOOTAGE. The old card dimmed the screen to .82
+    because it had a busy basketball court to beat; the ending's own picture is
+    the backdrop now, and a wash would only grey out the sky. */
+ /* ⚠️ THE TWO CARDS DO NOT SIMPLY CROSSFADE. Dissolving them at equal and
+    opposite alpha left the trophy sitting half-visible ON TOP of the words
+    for a quarter of a second, with neither readable. The words leave first
+    and the trophy follows into the gap they make -- they overlap only
+    across the middle sixth of the swap. */
+ const t=zeraT,x=clamp((t-ZERA_SWAP_AT)/ZERA_SWAP,0,1),
+       out=clamp(x/.5,0,1),in2=clamp((x-.35)/.65,0,1);
+ ctx.imageSmoothingEnabled=true;
+ if(out<1&&ZERA1.complete&&ZERA1.naturalWidth){
+  const w=ZERA1.naturalWidth*ZERA_UNIT,h=ZERA1.naturalHeight*ZERA_UNIT,x=(W-w)/2,y=ZERA_TOP;
+  for(let i=0;i<ZERA_PIECES.length;i++){
+   const bt=t-zeraBeatAt(i);if(bt<0)continue;
+   const rs=ZERA_PIECES[i][1],p=clamp(bt/ZERA_POP,0,1),e=1-Math.pow(1-p,3),
+         k=(.72+.28*e)*(1+.14*Math.sin(Math.PI*p));
+   /* The pop scales about the PIECE's own centre, not the card's -- scaling
+      about the card would slide every piece in from its own direction. */
+   let x0=1/0,y0=1/0,x1=-1/0,y1=-1/0;
+   for(const r of rs){x0=Math.min(x0,r[0]);y0=Math.min(y0,r[1]);x1=Math.max(x1,r[0]+r[2]);y1=Math.max(y1,r[1]+r[3])}
+   const cx=x+(x0+x1)*.5*ZERA_UNIT,cy=y+(y0+y1)*.5*ZERA_UNIT;
+   ctx.save();ctx.globalAlpha=(1-out)*Math.min(1,p*2.2);
+   ctx.translate(cx,cy);ctx.scale(k,k);ctx.translate(-cx,-cy);
+   ctx.beginPath();
+   for(const r of rs)ctx.rect(x+r[0]*ZERA_UNIT,y+r[1]*ZERA_UNIT,r[2]*ZERA_UNIT,r[3]*ZERA_UNIT);
+   ctx.clip();
+   ctx.drawImage(ZERA1,x,y,w,h);
+   ctx.restore();
+  }
+ }
+ if(in2>0&&ZERA2.complete&&ZERA2.naturalWidth){
+  const e=1-Math.pow(1-in2,3),w=ZERA2.naturalWidth*ZERA_UNIT,h=ZERA2.naturalHeight*ZERA_UNIT,
+        bob=Math.sin(time*ZERA_BOB_HZ*Math.PI*2)*ZERA_BOB_PX*in2,k=.86+.14*e;
+  ctx.save();ctx.globalAlpha=in2;
+  ctx.translate(W/2,ZERA_TOP+h*.5+bob);ctx.scale(k,k);
+  ctx.drawImage(ZERA2,-w*.5,-h*.5,w,h);
+  ctx.restore();
+ }
+ if(t>ZERA_DONE&&fadeBlink())drawWord('jogarDeNovo',W/2,ZERA_PROMPT,.62);
 }
 /* THE VERMIN SCREEN. Three frames on a ~9.5fps crawl, drawn COVER -- the plates
    are 4:3-ish and the canvas is 16:9, so they are scaled to FILL and
@@ -2498,6 +2672,10 @@ function render(){
     this draws a basketball court; on the first screen there is no court yet and
     the plate has not even been asked for. So it renders and returns. */
  if(scene==='logo'){drawSplash();ctx.restore();return}
+ /* ⚠️ AND SO DOES THE ENDING, for the same reason and one more: everything
+    below draws a court, and drawCourt would hand #plateC straight back to
+    the arena plate on the very frame the ending is trying to own it. */
+ if(scene==='zeramento'){drawZeramento();ctx.restore();return}
  if(shake>0)ctx.translate(Math.round(rnd(-2,2)),Math.round(rnd(-2,2)));
  drawCourt();
  const list=[...P.map(p=>({z:p.z,f:()=>drawPlayer(p)})),
@@ -2539,7 +2717,6 @@ function render(){
   else{const sz=t.t<.12?Math.max(8,Math.round(t.size*t.t/.12)):t.size;txt(t.s,W/2,82-sz/2,sz,t.col,'center')}});
  if(keys.KeyC)drawDebug();
  if(scene==='play'||scene==='break'||scene==='over')drawHUD();
- if(scene==='zeramento')drawZeramento();
  if(scene==='splash'||scene==='title'||scene==='modes'||scene==='arena'||scene==='rules'){
   /* ONE VEIL FOR THE WHOLE FRONT END, and it deepens as you go in. The court is
      a busy photograph and hand-drawn lettering carries no shadow of its own, so
