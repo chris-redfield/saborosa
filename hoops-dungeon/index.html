@@ -598,7 +598,17 @@ function tipoff(team){
  place(h0,470-d*90,250);place(h1,470-d*30,400);place(h0.mark,470-d*40,225);place(h1.mark,470,390);
  ball.owner=null;ball.rimmed=false;poss=-1;give(h0);shotClock=24;pendingInb=null;
  startT=1.4;cam.x=470-d*60;
- if(scene==='play')say(quarter>QUARTERS?'OVERTIME':'QUARTER '+quarter,'#fff',12,1.4);
+ /* The quarter announcement is drawn; OVERTIME is not on any sheet and stays
+    typed. `quarter` is 1-based here -- it is the one about to be played. */
+ if(scene==='play'){
+  /* ⚠️ TEMPO DEMAIS, AND NOT `perdeu`+`tempo` -- that pair is already the
+     shot-clock call and a phrase cannot mean two things in the same match.
+     `demais` is the right half of BRUTAL DEMAIS!!, so this line is one word
+     from texto-02 beside one from texto-04: two packs, two units, matched
+     on screen like every other mixed banner here. */
+  if(quarter>QUARTERS)sayParts([{word:'tempo'},{txt:' '},{dunk:'demais'}],'#fff',1.4);
+  else sayArt('word',quartoKey(quarter-1),1.4,QUARTER_UNIT);
+ }
 }
 function inbound(team){
  const h=hoopOf(1-team),bx=h.x<470?14:926,mine=P.filter(p=>p.team===team);
@@ -628,11 +638,15 @@ function release(p){
  if(ball.owner!==p)return;
  const h=hoopOf(p.team),d=Math.hypot(h.x-p.x,h.z-p.z);
  const q=d<85?.9:Math.max(0,1-Math.abs(p.t-p.apex)/.22);
- if(p.ctrl>=0&&d>=85){if(q>.85)sayAt(p,'PERFECT','#7dff8a');else if(q<.3)sayAt(p,p.t<p.apex?'EARLY':'LATE','#bbb')}
+ /* EITCHA!!! for a shot let go too soon, EITA for one let go too late --
+    the artist's pairing, 2026-12-05. `eita` is the left half of
+    EITA POHA!!!, cut at the gap between the two words. */
+ if(p.ctrl>=0&&d>=85){if(q>.85)sayArtAt(p,'dunk','arraso','#7dff8a');
+  else if(q<.3)sayArtAt(p,'dunk',p.t<p.apex?'eitcha':'eita','#bbb')}
  for(const o of opps(p)){
   if(o.down<=0&&o.y>15&&dist2(o,p)<38+o.h*.1&&o.y+o.h*1.25>p.y+p.h&&Math.random()<(o.fire?.75:.55)*(o.ctrl<0?D().block:1)){
    ball.owner=null;ball.st='loose';ball.y=p.y+p.h+6;ball.vx=-dirT(p.team)*rnd(150,260);ball.vz=rnd(-120,120);ball.vy=rnd(60,160);
-   sayAt(o,'REJECTED!','#ff6a6a');SFX.shove();shake=.15;return}
+   sayArtAt(o,'word','perdeu','#ff6a6a');SFX.shove();shake=.15;return}
  }
  const made=Math.random()<chance(p,d,q);
  launch(p,h,made,d>THREE?3:2,'shot');
@@ -664,7 +678,7 @@ function finishDunk(p){
  const h=hoopOf(p.team),made=p.fire||Math.random()<.93,b=ball;
  Object.assign(b,{owner:null,shooter:p,pts:2,kind:'dunk',hoop:h,x:h.x,z:h.z,y:RIM_Y});
  if(made){b.st='swish';shake=.35;SFX.dunk();for(let i=0;i<14;i++)parts.push({x:h.x,y:RIM_Y,z:h.z,vx:rnd(-120,120),vy:rnd(0,200),vz:rnd(-60,60),life:.6,c:i%2?'#fff':'#ffd23f'})}
- else{b.st='loose';b.rimmed=true;b.vx=rnd(-150,150);b.vz=rnd(-100,100);b.vy=260;SFX.rim();sayAt(p,'RIMMED OUT','#bbb')}
+ else{b.st='loose';b.rimmed=true;b.vx=rnd(-150,150);b.vz=rnd(-100,100);b.vy=260;SFX.rim();sayArtAt(p,'dunk','mandouMal','#bbb')}
 }
 function jump(p){p.st='jump';p.vy=310;p.vx*=.4;p.vz*=.4}
 function passTo(p,q){
@@ -738,7 +752,7 @@ function steal(p){
     Handing possession over is what the codebase already does for the other way of
     winning a ball -- a picked-off pass calls `give`. Lower .24 if 24% a swipe
     turns out to be too generous now that it actually pays out. */
- if(Math.random()<.24){give(p);sayAt(p,'STOLEN!','#7de0ff');SFX.steal()}
+ if(Math.random()<.24){give(p);sayArtAt(p,'dunk','toma','#7de0ff');SFX.steal()}
 }
 function shove(p){
  if(p.cd>0||(p.turbo<15&&!p.fire))return;
@@ -891,7 +905,7 @@ function updPlayer(p,dt){
   if(u>.55&&!p.blockChk){p.blockChk=true;
    for(const o of opps(p))if(o.down<=0&&o.y>25&&dist2(o,p)<34&&Math.random()<.35*(o.ctrl<0?D().block:1)&&ball.owner===p){
     Object.assign(ball,{owner:null,st:'loose',y:p.y+p.h+6,vx:-dirT(p.team)*220,vz:rnd(-100,100),vy:100});
-    p.st='jump';p.vy=0;sayAt(o,'REJECTED!','#ff6a6a');SFX.shove();shake=.2;break}}
+    p.st='jump';p.vy=0;sayArtAt(o,'word','perdeu','#ff6a6a');SFX.shove();shake=.2;break}}
   if(p.st==='dunk'&&u>=1)finishDunk(p);
  }else if(p.st==='hang'){p.t+=dt;if(p.t>.3){p.st='jump';p.vy=0}}
  clampP(p);
@@ -925,7 +939,7 @@ function updBall(dt){
   if(l<16){give(q);return}
   const sp=480*dt/l;b.vx=dx*sp/dt;b.vy=dy*sp/dt;b.vz=dz*sp/dt;b.x+=dx*sp;b.y+=dy*sp;b.z+=dz*sp;
   for(const o of opps(b.passer)){if(o.down>0||b.tried.has(o))continue;
-   if(Math.hypot(b.x-o.x,b.z-o.z)<10+o.h*.1&&b.y<o.y+o.h*1.2){b.tried.add(o);if(Math.random()<.45){give(o);sayAt(o,'PICKED OFF!','#7de0ff');SFX.steal();return}}}
+   if(Math.hypot(b.x-o.x,b.z-o.z)<10+o.h*.1&&b.y<o.y+o.h*1.2){b.tried.add(o);if(Math.random()<.45){give(o);sayArtAt(o,'dunk','toma','#7de0ff');SFX.steal();return}}}
   return}
  // loose or dead
  b.vy-=G*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;
@@ -940,7 +954,9 @@ function updBall(dt){
  if(b.st==='loose'){
   const order=P.filter(p=>p.down<=0&&p.st!=='dunk').sort((a,c)=>Math.hypot(b.x-a.x,b.z-a.z)-Math.hypot(b.x-c.x,b.z-c.z));
   for(const p of order){const dh=Math.hypot(b.x-p.x,b.z-p.z),reach=p.y+p.h*(p.st==='jump'?1.4:.8)+10;
-   if(dh<12+p.h*.08&&b.y<reach&&b.y>p.y-5){if(p.y>30&&b.rimmed)sayAt(p,'BOARD!','#fff');give(p);break}}
+   /* ⚠️ NO CALL ON A REBOUND. BOARD! was dropped on 2026-12-05 -- the
+      artist asked for it gone rather than lettered. */
+   if(dh<12+p.h*.08&&b.y<reach&&b.y>p.y-5){give(p);break}}
  }
 }
 function simulate(dt){
@@ -951,7 +967,11 @@ function simulate(dt){
   const live=!pendingInb&&!['shot','swish','dead'].includes(ball.st);
   if(!pendingInb)clock=Math.max(0,clock-dt);
   if(live)shotClock-=dt;
-  if(shotClock<=0&&ball.owner&&live){say('SHOT CLOCK','#ff5560',12);SFX.buzzer();inbound(1-ball.owner.team)}
+  /* PERDEU TEMPO -- two texto-02 words composed into one banner, because the
+     phrase is drawn nowhere as a line and both halves are. */
+  if(shotClock<=0&&ball.owner&&live){
+   texts.length=0;sayParts([{word:'perdeu'},{txt:' '},{word:'tempo'}],'#ff5560',1.6);
+   SFX.buzzer();inbound(1-ball.owner.team)}
   if(clock<=0&&!['shot','swish'].includes(ball.st)&&!P.some(p=>p.st==='dunk')){endQuarter();return}
  }else if(shotClock<=0&&ball.owner){inbound(1-ball.owner.team)}
  if(pendingInb&&(pendingInb.t-=dt)<=0){const t=pendingInb.team;pendingInb=null;inbound(t)}
@@ -1089,6 +1109,7 @@ const SRC={
  logo:'../assets-v2/flying-dungeon/saborosa-logo.webp',
  words:'../assets-v2/hoops-dungeon/hoops-words.png',
  dunk:'../assets-v2/hoops-dungeon/hoops-dunk.png',
+ pause:'../assets-v2/beatemup-dungeon/batidao-pause-words-game.png',
  names:'../assets-v2/hoops-dungeon/hoops-names.png',
  endVid:'../assets-v2/hoops-dungeon/ending-video-clean.mp4',
  zera1:'../assets-v2/hoops-dungeon/saborosa-basquetito-zera-01.png',
@@ -1162,7 +1183,10 @@ const HOOP_UNIT=RIM_Y/GEAR_DROP;
    proportion the drawing itself is built on. Raise or lower this one number to
    resize the ball; nothing else reads it, and the ball's PHYSICS does not read
    it at all (the old radius 5 only ever drew a circle). */
-const BALL_W=18;
+/* 10% up on 2026-12-05, by eye and by request. DRAW ONLY -- nothing in the
+   game reads this: the pickup, steal and block ranges are radii off p.h and
+   fixed numbers, so a bigger ball is a bigger PICTURE of the same ball. */
+const BALL_W=19.8;
 /* BASQUETITO'S FRONT END, cut from saborosa-basquetito-texto-03 by
    tools/build-hoops-front.py: the logo, the three menu lines, the drawn cursor,
    the mode list and the two select-screen headings.
@@ -1176,6 +1200,20 @@ const BALL_W=18;
    big the logo happens to be, and pinning it to the widest frame is the trap
    the pause-words pack was built to avoid. */
 const FRONT_IMG=new Image();FRONT_IMG.src=SRC.front;
+/* THE MENU CURSOR, TURNED -- the arena screen's up/down hint is two of it.
+   ⚠️ IT CANNOT GO THROUGH drawArt. That hangs a frame on the anchor the
+   cutter measured, and the cursor's anchor is its POINTING TIP (4,68) --
+   right for hanging off a menu line, exactly the wrong pivot for a turn,
+   which would swing the arrow around its own nose. This spins it about the
+   frame's middle instead. `rot` is radians; the art points RIGHT. */
+function drawArrow(cx,cy,u,rot){
+ const f=FRONT_META.cursor;
+ if(!f||!FRONT_IMG.complete||!FRONT_IMG.naturalWidth)return 0;
+ const w=f[2]*u,h=f[3]*u,sm=ctx.imageSmoothingEnabled;
+ ctx.save();ctx.translate(cx,cy);ctx.rotate(rot);ctx.imageSmoothingEnabled=true;
+ ctx.drawImage(FRONT_IMG,f[0],f[1],f[2],f[3],-w/2,-h/2,w,h);
+ ctx.imageSmoothingEnabled=sm;ctx.restore();return h;
+}
 /* THE SCREEN BEFORE THE SCREEN: the crawling vermin with the SABOROSA logo over
    them, then it hands to BASQUETITO. Ported from the beat 'em up's `logo.js`,
    which took it from the flying dungeon, and it reads THE SAME FILES IN PLACE
@@ -1248,11 +1286,20 @@ function drawWord(name,cx,cy,sc,align){
    are. Nothing is normalised to anything. */
 const WORD_IMG=new Image();WORD_IMG.src=SRC.words;
 const DUNK_IMG=new Image();DUNK_IMG.src=SRC.dunk;
+/* ⚠️ PARÔ! IS THE BEAT 'EM UP'S OWN PAUSE WORD, read off ITS sheet rather
+   than copied into one of ours -- the arrangement the hedgehogs already
+   have with their atlases. One frame out of six (PAUSA, PAROU, PARADO,
+   PARÔ!, ALTAS, TEMPO); the rest of that pack is batidão's shuffled pause
+   bag and none of our business. Coordinates are from
+   batidao-pause-words-sprites.json, same [x,y,w,h,ax,ay] with ax,ay the
+   frame centre. */
+const PAUSE_IMG=new Image();PAUSE_IMG.src=SRC.pause;
+const PAUSE_META={paro:[0,986,671,365,335.5,182.5]};
 // generated by tools/build-hoops-words.py -- do not hand-edit
 // [sx,sy,w,h,ax,ay]; ax,ay is the frame centre, EXCEPT p1/p2 where it is the
 // triangle's TIP, measured off the drawing.
 const WORD_META={"saborosaSports":[2,2,1228,80,614.0,40.0],"player1":[1232,2,408,105,204.0,52.5],"player2":[2,109,421,102,210.5,51.0],"p1":[425,109,122,186,62.8,186.0],"p2":[549,109,132,188,70.8,188.0],"vai":[683,109,358,158,179.0,79.0],"meioTempo":[1043,109,810,137,405.0,68.5],"primeiro":[2,299,630,134,315.0,67.0],"tempo":[634,299,446,121,223.0,60.5],"segundoTempo":[2,435,998,126,499.0,63.0],"terceiroTempo":[2,563,1054,122,527.0,61.0],"quartoTempo":[1058,563,945,128,472.5,64.0],"primeiroQuarto":[2,693,1134,145,567.0,72.5],"segundoQuarto":[2,840,1035,138,517.5,69.0],"terceiroQuarto":[2,980,1084,129,542.0,64.5],"quartoQuarto":[1088,980,956,130,478.0,65.0],"inicio":[2,1112,352,126,176.0,63.0],"inicioDeJogo":[356,1112,888,136,444.0,68.0],"final":[1246,1112,354,122,177.0,61.0],"fimDeJogo":[2,1250,808,123,404.0,61.5],"timeA":[812,1250,352,114,176.0,57.0],"perdeu":[1166,1250,425,123,212.5,61.5],"timeB":[1593,1250,352,114,176.0,57.0],"venceu":[2,1375,477,114,238.5,57.0],"cesta":[481,1375,509,148,254.5,74.0],"ponto":[992,1375,467,132,233.5,66.0],"sexta":[1461,1375,546,168,273.0,84.0],"sextou":[2,1545,520,164,260.0,82.0]};
-const DUNK_META={"enterrada":[2,2,1044,176,522.0,88.0],"enterradaBrutal":[2,180,1590,213,795.0,106.5],"brutalDemais":[2,395,1320,210,660.0,105.0],"mandouBem":[2,607,1091,202,545.5,101.0],"otimo":[1095,607,535,204,267.5,102.0],"eitaPoha":[2,813,857,173,428.5,86.5],"eitcha":[861,813,582,160,291.0,80.0],"brabo":[1445,813,482,174,241.0,87.0],"toma":[2,989,496,177,248.0,88.5],"detonou":[500,989,819,175,409.5,87.5],"bora":[1321,989,417,144,208.5,72.0],"arraso":[2,1168,636,191,318.0,95.5],"taComTudo":[640,1168,1071,154,535.5,77.0]};
+const DUNK_META={"enterrada":[2,2,1044,176,522.0,88.0],"enterradaBrutal":[2,180,1590,213,795.0,106.5],"brutalDemais":[2,395,1320,210,660.0,105.0],"mandouMal":[2,607,1109,208,554.5,104.0],"mandouBem":[2,817,1091,202,545.5,101.0],"otimo":[1095,817,535,204,267.5,102.0],"eitaPoha":[2,1023,857,173,428.5,86.5],"eitcha":[861,1023,582,160,291.0,80.0],"brabo":[1445,1023,482,174,241.0,87.0],"toma":[2,1199,496,177,248.0,88.5],"detonou":[500,1199,819,175,409.5,87.5],"bora":[1321,1199,417,144,208.5,72.0],"arraso":[2,1378,636,191,318.0,95.5],"taComTudo":[640,1378,1071,154,535.5,77.0],"eita":[2,1023,306,126,153.0,63.0],"enter":[2,11,434,159,217.0,79.5],"demais":[681,429,641,176,320.5,88.0]};
 /* ================= THE TEAM NAMES (texto-01) =================
    texto-01 is TWO COLUMNS -- ten team names on the left, fifteen player names
    on the right -- and they do not share a rhythm, so the cutter splits the
@@ -1266,6 +1313,12 @@ const NAME_IMG=new Image();NAME_IMG.src=SRC.names;
 // generated by tools/build-hoops-words.py -- do not hand-edit
 const NAME_META={"time":[2,2,293,90,146.5,45.0],"batidao":[297,2,479,116,239.5,58.0],"saborosa":[778,2,518,100,259.0,50.0],"ostras":[1298,2,436,99,218.0,49.5],"nitros":[2,120,442,104,221.0,52.0],"malborao":[446,120,636,111,318.0,55.5],"ninjos":[1084,120,489,107,244.5,53.5],"bonitus":[2,233,510,110,255.0,55.0],"daRuaDeTras":[514,233,784,99,392.0,49.5],"donosDaBola":[2,345,764,120,382.0,60.0],"ipaneima":[768,345,479,84,239.5,42.0],"lebron":[1249,345,353,80,176.5,40.0],"erkpa":[1604,345,317,84,158.5,42.0],"juixy":[2,467,302,85,151.0,42.5],"tom":[306,467,226,69,113.0,34.5],"narutobi":[534,467,398,66,199.0,33.0],"jiraia":[934,467,318,80,159.0,40.0],"ninjo":[1254,467,304,62,152.0,31.0],"davinti":[1560,467,383,72,191.5,36.0],"diego":[2,554,241,75,120.5,37.5],"crivo":[245,554,258,86,129.0,43.0],"dibale":[505,554,302,70,151.0,35.0],"duda":[809,554,282,79,141.0,39.5],"didi":[1093,554,231,77,115.5,38.5],"nene":[1326,554,256,98,128.0,49.0]};
 /* The reference frame of each role, and how tall it stands on screen. */
+/* ⚠️ THE FOUR QUARTER PHRASES, IN ORDER. The drawn lines name the quarter
+   ("SEGUNDO QUARTO") rather than its end, because "END OF" is not on any
+   of the five sheets -- a wording change the artist took on 2026-12-05 when
+   these were swapped. Index is 0-based; every caller clamps. */
+const QUARTO_KEYS=['primeiroQuarto','segundoQuarto','terceiroQuarto','quartoQuarto'];
+const quartoKey=n=>QUARTO_KEYS[Math.max(0,Math.min(QUARTO_KEYS.length-1,n))];
 const MARK_UNIT =21/WORD_META.p1[3],              // P1 over a head, tip included
       TEMPO_UNIT=11/WORD_META.tempo[3],           // the HUD's quarter label
       SCORE_UNIT=27/WORD_META.cesta[3],           // CESTA! in the banner
@@ -1292,7 +1345,28 @@ const MARK_UNIT =21/WORD_META.p1[3],              // P1 over a head, tip include
          banner size it read as a caption under a shout rather than half of
          one sentence -- the two packs are drawn at different weights and
          matching them is a judgement made on screen, not a ratio. */
-      SAY_FIRE_NAME=SAY_NAME*1.45;
+      SAY_FIRE_NAME=SAY_NAME*1.45,
+      /* FINAL over the full-time score. 16 against the typed 12 it replaced:
+         drawn ink needs a little more room than a pixel font at the same
+         nominal size to read as the same weight, and this card has it. */
+      END_UNIT=16/WORD_META.final[3],
+      WIN_UNIT=16/WORD_META.venceu[3],          // VENCEU beside the winner's name
+      VAI_UNIT=18/WORD_META.vai[3],             // VAI! at the tip-off
+      BREAK_UNIT=15/WORD_META.meioTempo[3],     // the halftime card's phrase
+      QUARTER_UNIT=20/WORD_META.primeiroQuarto[3],  // the quarter announcement
+      /* ⚠️ THE FLOATING CALLS ARE SMALL AND PINNED OVER A PLAYER, not banner
+         words -- 11 against the banner's 31, and anchored on TOMA like every
+         other unit off this pack. */
+      CALL_UNIT=11/DUNK_META.toma[3],
+      /* The same role out of the OTHER pack -- a floating call that happens
+         to be a texto-02 word. Two packs, two units, matched on screen. */
+      CALL_WORD=11/WORD_META.perdeu[3],
+      SHOT_UNIT=17/WORD_META.perdeu[3],      // PERDEU TEMPO in the banner
+      PAUSE_UNIT=44/PAUSE_META.paro[3],      // PARÔ! over the pause veil
+      /* ⚠️ THE PROMPT IS NOT A FLOATING CALL and must not borrow CALL_UNIT.
+         At 11 it came out 27px wide on a card whose other lines are 16 and
+         20 -- legible only if you already knew what it said. */
+      ENTER_UNIT=15/DUNK_META.enter[3];
 /* Draw one frame on its own anchor. `u` is the role's unit; `g` swells it about
    that anchor for the banner's pop, so a word grows in place instead of
    sliding out of centre. */
@@ -1339,8 +1413,17 @@ function deal(b){
    stays the only place the words are named, and claiming one for a new
    role is one entry here, not two lists to keep in step. */
 const FIRE_KEYS=['arraso','taComTudo'];
+/* ⚠️ KEYS IN THE DUNK PACK THAT ARE NOT DUNK CALLS. `the bag is the pack`
+   held as long as every frame on the sheet was a way of saying ENTERRADA;
+   it stopped being true on 2026-12-05, when the artist spent the pack on
+   other jobs. `mandouMal` is a MISS word, kept OUT of the sheet entirely
+   until it was given one; `eita` and `enter` are not even whole lines, they
+   are rectangles over EITA POHA!!! and ENTERRADA!!!! -- dealing either as a
+   dunk call would be nonsense. Subtracted by name rather than retyping the
+   dunk list, so the cutter stays the one place the words are named. */
+const DUNK_CLAIMED=[...FIRE_KEYS,'mandouMal','eita','enter','demais'];
 const SCORE_BAG={keys:['cesta','ponto','sexta','sextou'],left:[],last:null},
-      DUNK_BAG ={keys:Object.keys(DUNK_META).filter(k=>!FIRE_KEYS.includes(k)),left:[],last:null},
+      DUNK_BAG ={keys:Object.keys(DUNK_META).filter(k=>!DUNK_CLAIMED.includes(k)),left:[],last:null},
       FIRE_BAG ={keys:FIRE_KEYS.filter(k=>DUNK_META[k]),left:[],last:null};
 /* The typed fallback, DERIVED from the key rather than kept as a second list
    beside the first: a hand-maintained copy of sixteen words is a thing that
@@ -1362,15 +1445,22 @@ const ratioW=(a,b,cap)=>{const u=cap/TILE_REF,f=TILE_META['t'+a],g=TILE_META['t'
 function partW(p,g){
  return p.art?NAME_META[p.art][2]*(p.u||SAY_NAME)*g
       : p.dunk?DUNK_META[p.dunk][2]*SAY_FIRE*g
+      : p.word?WORD_META[p.word][2]*SHOT_UNIT*g
       : p.ratio?ratioW(p.ratio[0],p.ratio[1],11*g)
       : txtW(p.txt,10*g);
 }
 function sayParts(parts,col,life){texts.push({parts,col,life,t:0,size:10,
- s:parts.map(p=>p.art?'':p.dunk?wordText(p.dunk):p.ratio?p.ratio[0]+'/'+p.ratio[1]:p.txt).join('')});}
+ s:parts.map(p=>p.art?'':p.dunk?wordText(p.dunk):p.word?wordText(p.word):p.ratio?p.ratio[0]+'/'+p.ratio[1]:p.txt).join('')});}
 /* A banner word that is a DRAWING. Same queue and the same life as say(). */
-function sayArt(pack,name,life=1.5){
- texts.push({art:name,pack,life,t:0,s:wordText(name),col:'#ffd23f',
+function sayArt(pack,name,life=1.5,u){
+ texts.push({art:name,pack,life,t:0,s:wordText(name),col:'#ffd23f',u,
              size:pack==='dunk'?20:16});
+}
+/* The floating version: a DRAWN call pinned over a player, where sayAt puts
+   a typed one. Same queue, same life, same rise. */
+function sayArtAt(p,pack,name,col='#fff'){
+ texts.push({art:name,pack,col,size:8,life:.9,t:0,world:true,s:wordText(name),
+             x:p.x,y:p.y+95,z:p.z});
 }
 /* WHERE THE LOGO SITS ON EACH OF THE TWO SCREENS, and the move between them.
    The splash holds it big and centred; the menu needs the room below it, so it
@@ -2843,13 +2933,22 @@ function render(){
     The texts still age and expire normally in updFx; they are simply not drawn
     anywhere the player is reading something else. */
  if(scene==='play'||scene==='break')texts.forEach(t=>{const a=t.t/t.life;
-  if(t.world){const[x,y]=proj(t.x,t.y+a*30,t.z);txt(t.s,x,y,8,t.col,'center')}
+  if(t.world){const[x,y]=proj(t.x,t.y+a*30,t.z);
+   /* A floating call may be INK now. drawArt anchors on the frame's centre
+      and txt on its top, so the y is converted with the frame's own height;
+      a 0 back from drawArt means the sheet is not up and the typed line
+      stands in. */
+   const WM=t.pack==='dunk'?DUNK_META:WORD_META,WI=t.pack==='dunk'?DUNK_IMG:WORD_IMG;
+   const CU=t.pack==='dunk'?CALL_UNIT:CALL_WORD;
+   if(!(t.art&&WM[t.art]&&drawArt(WI,WM,t.art,x,y+WM[t.art][3]*CU/2,CU)))
+    txt(t.s,x,y,8,t.col,'center')}
   else if(t.parts&&NAME_IMG.complete&&NAME_IMG.naturalWidth){
    const g=t.t<.12?.5+.5*(t.t/.12):1;
    let px=W/2-t.parts.reduce((n,p)=>n+partW(p,g),0)/2;
    t.parts.forEach(p=>{const w=partW(p,g);
     if(p.art)drawArt(NAME_IMG,NAME_META,p.art,px+w/2,82,p.u||SAY_NAME,g);
     else if(p.dunk)drawArt(DUNK_IMG,DUNK_META,p.dunk,px+w/2,82,SAY_FIRE,g);
+    else if(p.word)drawArt(WORD_IMG,WORD_META,p.word,px+w/2,82,SHOT_UNIT,g);
     else if(p.ratio)ratio(p.ratio[0],p.ratio[1],px,82-11*g/2,11*g,'left');
     /* ⚠️ A PIECE MAY CARRY ITS OWN COLOUR, and the separator does. `t.col` is
        the opponent's HUD tint and it used to colour the whole line, which meant
@@ -2864,7 +2963,7 @@ function render(){
       anchor, so the word grows in place rather than out of centre. */
    const g=t.t<.12?.5+.5*(t.t/.12):1;
    drawArt(t.pack==='dunk'?DUNK_IMG:WORD_IMG,t.pack==='dunk'?DUNK_META:WORD_META,
-           t.art,W/2,82,t.pack==='dunk'?DUNK_UNIT:SCORE_UNIT,g)}
+           t.art,W/2,82,t.u||(t.pack==='dunk'?DUNK_UNIT:SCORE_UNIT),g)}
   else{const sz=t.t<.12?Math.max(8,Math.round(t.size*t.t/.12)):t.size;txt(t.s,W/2,82-sz/2,sz,t.col,'center')}});
  if(keys.KeyC)drawDebug();
  if(scene==='play'||scene==='break'||scene==='over')drawHUD();
@@ -2888,7 +2987,12 @@ function render(){
    ctx.save();ctx.globalAlpha=fade;drawWord('logo',W/2,ly,lsc);ctx.restore();}
  }
  if(scene==='splash'){
-  if(fadeBlink()&&splashT>SPLASH_HOLD*.5)txt('PRESS ENTER',W/2,204,8,'#ff5560','center');
+  /* ⚠️ ONLY THE WORD ENTER IS DRAWN, not PRESS ENTER. Nothing on the five
+      sheets says PRESS, and the artist's answer was to use the ENTER inside
+      ENTERRADA!!!! -- so the prompt is one word now. */
+   if(fadeBlink()&&splashT>SPLASH_HOLD*.5&&
+      !drawArt(DUNK_IMG,DUNK_META,'enter',W/2,204+DUNK_META.enter[3]*ENTER_UNIT/2,ENTER_UNIT))
+    txt('PRESS ENTER',W/2,204,8,'#ff5560','center');
  }else if(scene==='title'){
   /* THE CURSOR IS DRAWN ART, SO IT IS HUNG OFF THE LINE IT POINTS AT rather
      than parked in a fixed column: the three words are different widths and a
@@ -2923,18 +3027,36 @@ function render(){
   /* The count is ink now -- not off these five sheets, which still carry no
      digits, but out of batidao's TIME ATTACK pack. The slash is the pack's own. */
   ratio(stage+1,PLATE_SRC.length,W/2,150,22,'center');
-  if(fadeBlink())txt('UP / DOWN',W/2,186,8,'#7de0ff','center');
+  /* ⚠️ THE HINT IS TWO ARROWS NOW, not the words. Stacked rather than side
+     by side, because up and down are the thing being said and a pair in a
+     row says 'left and right'. Falls back to the typed line if the front
+     sheet is missing -- drawArrow returns 0 and says so.
+     ⚠️ cursor[2] IS THE FRAME'S WIDTH and it is the right number to size
+     against: a quarter turn makes it the arrow's HEIGHT on screen. */
+  if(fadeBlink()){
+   const au=9/FRONT_META.cursor[2];
+   if(!drawArrow(W/2,186,au,-Math.PI/2))txt('UP / DOWN',W/2,186,8,'#7de0ff','center');
+   else drawArrow(W/2,198,au,Math.PI/2);
+  }
  }else if(scene==='break'){
   ctx.fillStyle='rgba(8,4,18,.6)';ctx.fillRect(0,60,W,80);
   /* halftime is the break at the MIDDLE of the match, whatever length it is */
   /* Words typed, number drawn, and the pair measured into one centred block --
      the same split the HUD's `Q2 1:34` makes, for the same reason. */
-  const bl=quarter-1===QUARTERS/2?'HALFTIME':quarter>QUARTERS?'END OF REGULATION':'END OF Q',
-   bn=quarter-1===QUARTERS/2||quarter>QUARTERS?'':String(quarter-1),
-   blw=txtW(bl,12),bnw=bn?numW(bn,12):0;
-  let bx=W/2-(blw+(bn?3+bnw:0))/2;
-  txt(bl,bx,74,12,'#ffd23f','left');
-  if(bn)num(bn,bx+blw+3,73,12,'left');
+  /* ⚠️ THE NUMBER IS GONE AND THE PHRASE ABSORBED IT. `END OF Q` + a drawn 2
+     was a word and a tile measured into one block; SEGUNDO QUARTO carries
+     its own ordinal, so there is nothing left to pair it with. */
+  const bk=quarter-1===QUARTERS/2?'meioTempo'
+          :quarter>QUARTERS?'fimDeJogo':quartoKey(quarter-2),
+   bf=WORD_META[bk];
+  if(!(bf&&drawArt(WORD_IMG,WORD_META,bk,W/2,74+bf[3]*BREAK_UNIT/2,BREAK_UNIT))){
+   const bl=quarter-1===QUARTERS/2?'HALFTIME':quarter>QUARTERS?'END OF REGULATION':'END OF Q',
+    bn=quarter-1===QUARTERS/2||quarter>QUARTERS?'':String(quarter-1),
+    blw=txtW(bl,12),bnw=bn?numW(bn,12):0;
+   let bx=W/2-(blw+(bn?3+bnw:0))/2;
+   txt(bl,bx,74,12,'#ffd23f','left');
+   if(bn)num(bn,bx+blw+3,73,12,'left');
+  }
   /* NAME 12   7 NAME -- four pieces, two of them type and two of them ink. */
   const A=TEAMS[0],B=TEAMS[1],as=String(SC[0]),bs=String(SC[1]),
    drawn=nameW(A,NAME_UNIT)>0,
@@ -2952,20 +3074,43 @@ function render(){
      any more than there is a colon, and unlike the colon there is nothing to
      borrow -- so the two scores are spaced instead, which is what the break
      screen one state earlier has always done. */
-  txt('FINAL',W/2,62,12,'#fff','center');num(SC[0]+'  '+SC[1],W/2,82,20,'center');
+  /* FINAL IS INK NOW (2026-12-05), out of texto-02. The frame is anchored on
+     its own CENTRE, so 62 -- which was a TYPE top -- is converted with the
+     frame's own height rather than nudged by eye. The typed line is kept as
+     the fallback: drawArt returns 0 when the sheet has not loaded. */
+  if(!drawArt(WORD_IMG,WORD_META,'final',W/2,62+WORD_META.final[3]*END_UNIT/2,END_UNIT))
+   txt('FINAL',W/2,62,12,'#fff','center');
+  num(SC[0]+'  '+SC[1],W/2,82,20,'center');
   /* The winner's name is drawn; WIN! is still type. ⚠️ texto-02 carries
      `timeB` + `venceu` -- the Portuguese `TIME ___ VENCEU`, a phrase with a
      HOLE the team name drops into, exactly this line done properly. It needs
      the hole's gaps measured off the master the way batidão's RODADA XX is, so
      it is left for when that is done rather than half-built here. */
-  const Wn=TEAMS[w],ww=nameW(Wn,NAME_BIG),tw2=txtW(' WIN!',12);
-  if(ww){drawName(Wn,W/2-(ww+tw2)/2,112,NAME_BIG,'left');
-   txt(' WIN!',W/2+(ww-tw2)/2,114,12,Wn.hud,'left')}
+  /* ⚠️ `<NAME> VENCEU`, BOTH HALVES INK (2026-12-05). The full Portuguese is
+     TIME ___ VENCEU -- a phrase with a HOLE, which needs the gaps measured
+     off the master the way batidão's RODADA XX is. Dropping the leading
+     TIME needs none of that and reads the same, so the hole is still
+     unbuilt and nothing here depends on it.
+     Measured as one block and laid out from its left edge, like the fire
+     line and the halftime score -- centring each half on W/2 would stack
+     them. Falls back to the whole typed line if either sheet is missing. */
+  const Wn=TEAMS[w],ww=nameW(Wn,NAME_BIG),vf=WORD_META.venceu,
+   vw=vf[2]*WIN_UNIT,wok=ww>0&&WORD_IMG.complete&&WORD_IMG.naturalWidth;
+  if(wok){let wx=W/2-(ww+6+vw)/2;
+   drawName(Wn,wx,112,NAME_BIG,'left');wx+=ww+6;
+   drawArt(WORD_IMG,WORD_META,'venceu',wx+vw/2,112+vf[3]*WIN_UNIT/2,WIN_UNIT)}
   else txt(Wn.name+' WIN!',W/2,114,12,Wn.hud,'center');
-  if((time*2|0)%2)txt('PRESS ENTER',W/2,140,8,'#ff5560','center');
+  if((time*2|0)%2&&!drawArt(DUNK_IMG,DUNK_META,'enter',W/2,140+DUNK_META.enter[3]*ENTER_UNIT/2,ENTER_UNIT))
+   txt('PRESS ENTER',W/2,140,8,'#ff5560','center');
  }
- if(startT>0&&scene==='play'&&startT<1)txt('GO!',W/2,110,8,'#fff','center');
- if(paused){ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(0,0,W,H);txt('PAUSED',W/2,100,16,'#fff','center')}
+ /* GO! IS VAI! NOW. Centre-anchored like every drawn frame, so the old type
+    top of 110 is converted rather than nudged. */
+ if(startT>0&&scene==='play'&&startT<1&&
+    !drawArt(WORD_IMG,WORD_META,'vai',W/2,110+WORD_META.vai[3]*VAI_UNIT/2,VAI_UNIT))
+  txt('GO!',W/2,110,8,'#fff','center');
+ if(paused){ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(0,0,W,H);
+  if(!drawArt(PAUSE_IMG,PAUSE_META,'paro',W/2,100+PAUSE_META.paro[3]*PAUSE_UNIT/2,PAUSE_UNIT))
+   txt('PAUSED',W/2,100,16,'#fff','center')}
 }
 
 // ================= LOOP =================
