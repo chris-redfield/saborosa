@@ -157,23 +157,23 @@ const GAIT_PX=24;
    repo and the cockroaches are the team that exists, so it reads as a slip for
    "as baratas". Flagged rather than assumed silently.) */
 const ROSTERS={
- 'BATIDÃO':{jersey:'#c9b98f',short:'#c9b98f',trim:'#ffe14a',hud:'#ffe14a',players:[
+ 'BATIDÃO':{art:'batidao',jersey:'#c9b98f',short:'#c9b98f',trim:'#ffe14a',hud:'#ffe14a',players:[
   ['COCO','#8d5524','#1a0f08','coco',105],
   ['STRONG','#e0ac69','#4a2c12','strong',105]]},
  /* Colours taken straight off the two sheets: LARANJA's body yellow, BERINJELA's
     body tan, and the gloves both of them wear for the trim and the HUD. The HUD
     colour only has one job -- telling the two scores apart -- and coral reads
     clearly against BATIDÃO's yellow. */
- 'SABOROSA':{jersey:'#ffea3e',short:'#c8bb9b',trim:'#f15c5e',hud:'#f15c5e',players:[
+ 'SABOROSA':{art:'saborosa',jersey:'#ffea3e',short:'#c8bb9b',trim:'#f15c5e',hud:'#f15c5e',players:[
   ['LARANJA','#ffea3e','#c8bb9b','laranja',90],
   ['BERINJELA','#c8bb9b','#f15c5e','berinjela',117]]},
  /* DA RUA DE TRÁS come out of the BEAT 'EM UP's cut, not the main game's grid --
     they are that game's own enemies, reused frame for frame. Black-and-red for
     ESPETO's spikes, yellow for the gloves both of them wear. */
- 'DA RUA DE TRÁS':{jersey:'#1d1d22',short:'#e8524f',trim:'#ffe14a',hud:'#ff8a5a',players:[
+ 'DA RUA DE TRÁS':{art:'daRuaDeTras',jersey:'#1d1d22',short:'#e8524f',trim:'#ffe14a',hud:'#ff8a5a',players:[
   ['ESPETO','#1d1d22','#e8524f','espeto',105],
   ['CHARUTOBI','#e8524f','#1d1d22','charutobi',98]]},
- 'DONOS DA BOLA':{jersey:'#e85a50',short:'#e85a50',trim:'#c9b98f',hud:'#ff6a5a',players:[
+ 'DONOS DA BOLA':{art:'donosDaBola',jersey:'#e85a50',short:'#e85a50',trim:'#c9b98f',hud:'#ff6a5a',players:[
   ['BARATA 2','#5c3a1e','#0e0804','barata2',210],
   ['BARATA','#c68642','#2a1a0c','barata',210]]}};
 // Who is playing. TEAMS[0] is the left team, TEAMS[1] the right -- filled by
@@ -253,7 +253,8 @@ function startMatch(i){
  /* ⚠️ CLEARED AFTER tipoff, NOT BEFORE. tipoff says "QUARTER 1" itself, and at
     the start of a run match who you are playing is the thing worth the screen. */
  texts.length=0;
- say((i+1)+'/'+STORY.length+'  VS '+foe.team,TEAMS[1].hud,10,1.8);
+ sayParts([{ratio:[i+1,STORY.length]},{txt:'  VS  ',col:'#fff'},{art:ROSTERS[foe.team].art}],
+          TEAMS[1].hud,1.8);
 }
 ctx.imageSmoothingEnabled=false;
 
@@ -396,7 +397,7 @@ function setLineup(home,away){
  LINEUP=[home,away];
  [home,away].forEach((key,t)=>{
   const R=ROSTERS[key];
-  Object.assign(TEAMS[t],{name:key,jersey:R.jersey,short:R.short,trim:R.trim,hud:R.hud});
+  Object.assign(TEAMS[t],{name:key,art:R.art,jersey:R.jersey,short:R.short,trim:R.trim,hud:R.hud});
   R.players.forEach(([name,skin,hair,sprite,tallPx],i)=>
    Object.assign(P[t*2+i],{team:t,name,skin,hair,sprite,h:Math.round(tallPx*SPR_UNIT)}));
  });
@@ -483,7 +484,10 @@ function onKey(code){
  const pick=TEAM_KEYS[code];
  if(pick){
   const away=pick===LINEUP[1]?LINEUP[0]:LINEUP[1];
-  setLineup(pick,away);say(pick+' VS '+away,ROSTERS[pick].hud,8,1.2);SFX.pass();
+  setLineup(pick,away);
+  sayParts([{art:ROSTERS[pick].art},{txt:'  VS  ',col:'#fff'},{art:ROSTERS[away].art}],
+           ROSTERS[pick].hud,1.2);
+  SFX.pass();
  }
 }
 function menuTap(){
@@ -710,8 +714,13 @@ function scoreBasket(p,pts,kind){
  P.forEach(q=>{if(q.team!==p.team){q.streak=0;q.fire=0}else if(q!==p)q.streak=0});
  if(p.fire){p.fire--;if(!p.fire)p.streak=0}
  else if(++p.streak>=3){p.fire=4;setTimeout(()=>{say(p.name+' IS ON FIRE!','#ff7a1a',10,1.8);SFX.fire()},500)}
- const lines=kind==='dunk'?['SLAM!','JAM!','MONSTER JAM!','RIM WRECKER!']:pts===3?['THREE!','FROM WAY OUT!','SPLASH!']:['GOOD!','BUCKET!','NOTHING BUT NET'];
- say(lines[Math.random()*lines.length|0],kind==='dunk'?'#ff7a1a':'#ffd23f',kind==='dunk'?20:16);
+ /* ⚠️ TWO BAGS, SPLIT ON `kind` AND NOT ON `pts`. The typed lines this
+    replaced had three sets -- dunk, three-pointer, two-pointer -- but the
+    lettering was commissioned along one seam only: texto-02's CESTA! / PONTO! /
+    SEXTA! / SEXTOU! for a ball THROWN at the hoop, texto-04's thirteen for one
+    SLAMMED into it. A three and a two are both thrown, so they share a bag;
+    splitting them again would need words nobody has drawn. */
+ sayArt(kind==='dunk'?'dunk':'word',deal(kind==='dunk'?DUNK_BAG:SCORE_BAG));
  pendingInb={team:1-p.team,t:.9};
 }
 
@@ -967,7 +976,36 @@ const SPR_IMG=new Image();SPR_IMG.src=SPR_SRC;
    An external PNG rather than another base64 blob: the baked SPR_SRC is already
    340KB of this file and doubling that buys nothing. drawSprite already refuses
    to draw a sheet that has not loaded, so arriving late is handled. */
-const FRU_IMG=new Image();FRU_IMG.src='../assets-v2/hoops-dungeon/hoops-frutas.png';
+/* ================= EVERY FILE THIS GAME ASKS THE DISK FOR =================
+   ⚠️ PUT A NEW PATH HERE AND NOWHERE ELSE. package.sh does not contain a copy
+   list; it DERIVES one by evaluating this table together with PLATE_SRC and
+   MUSIC, which are the only three places a path is written. That is not
+   tidiness, it is the one lesson the flying dungeon paid for: its package.sh
+   carried a hand-written `cp` line per folder, a folder was added, the line was
+   not, dev kept working because it read the repo, and every packaged build
+   shipped WITHOUT FLY SPRITES. A working dev run and a broken zip differ only
+   in a path, and nothing catches that by eye.
+   So package.sh also REFUSES TO BUILD if it finds an `../assets` literal
+   anywhere outside these three declarations -- which is what makes "and
+   nowhere else" a rule rather than a hope.
+   ⚠️ The sprites are not here because they are not files: SPR_SRC is baked
+   into this document as base64. The font is not here either -- it comes from
+   the Google Fonts CDN over the network, which is the one thing in this list
+   that a build cannot make self-contained. */
+const SRC={
+ frutas:'../assets-v2/hoops-dungeon/hoops-frutas.png',
+ gear:'../assets-v2/hoops-dungeon/hoops-gear.png',
+ front:'../assets-v2/hoops-dungeon/hoops-front.png',
+ espeto:'../assets-v2/beatemup-dungeon/espeto-beat-game.png',
+ charutobi:'../assets-v2/beatemup-dungeon/charutobi-beat-game.png',
+ digits:'../assets-v2/beatemup-dungeon/batidao-timeattack-game.png',
+ logo:'../assets-v2/flying-dungeon/saborosa-logo.webp',
+ words:'../assets-v2/hoops-dungeon/hoops-words.png',
+ dunk:'../assets-v2/hoops-dungeon/hoops-dunk.png',
+ names:'../assets-v2/hoops-dungeon/hoops-names.png',
+ vermin:['001','002','003'].map(n=>'../assets-v2/flying-dungeon/game-over/saborosa-natureza-vermes-'+n+'.webp')
+};
+const FRU_IMG=new Image();FRU_IMG.src=SRC.frutas;
 /* ⚠️ DA RUA DE TRÁS POINT STRAIGHT AT THE BEAT 'EM UP's OWN ATLASES. Not a copy
    under assets-v2/hoops-dungeon -- the files themselves. Both hedgehogs were cut
    by tools/build-beat-enemy-defs.py, whose numbers are hard won (`bodyMinRun` 80
@@ -978,8 +1016,8 @@ const FRU_IMG=new Image();FRU_IMG.src='../assets-v2/hoops-dungeon/hoops-frutas.p
 
    It also means a re-cut over there lands here for free -- and that if those
    files move, this breaks loudly rather than quietly serving a stale copy. */
-const ESP_IMG=new Image();ESP_IMG.src='../assets-v2/beatemup-dungeon/espeto-beat-game.png';
-const CHA_IMG=new Image();CHA_IMG.src='../assets-v2/beatemup-dungeon/charutobi-beat-game.png';
+const ESP_IMG=new Image();ESP_IMG.src=SRC.espeto;
+const CHA_IMG=new Image();CHA_IMG.src=SRC.charutobi;
 const ESP_META={"espeto":[[0,0,162,171,88.4,155.8],[303,0,167,163,82.9,148.2],[606,0,168,155,70.5,140.6],[910,0,163,171,88.8,158.5],[1213,0,152,175,89.5,160.7],[1516,0,154,177,77.0,165.3],[0,178,157,177,85.7,164.9],[303,178,154,177,105.3,165.3],[606,178,152,175,91.8,158.5],[910,178,166,148,72.5,134.5],[1213,178,157,188,79.4,169.9],[1516,178,155,148,82.9,134.5],[0,366,151,171,73.4,155.8],[303,366,163,148,73.4,134.5],[606,366,156,188,80.1,168.3],[910,366,185,173,89.8,152.8],[1213,366,188,170,75.7,151.2],[1516,366,173,178,96.1,164.2],[0,555,183,163,92.0,145.5],[303,555,174,178,96.5,163.4],[606,555,180,178,72.2,160.7],[910,555,171,173,87.3,152.8],[1213,555,173,163,100.2,147.8],[1516,555,182,188,76.7,166.4],[0,743,166,178,86.3,159.6],[303,743,184,172,77.5,160.7],[606,743,177,169,100.2,165.7],[910,743,177,180,67.6,175.6],[1213,743,183,169,80.4,164.5],[1516,743,200,193,99.8,176.1],[0,937,250,249,125.2,204.4],[303,937,302,317,151.2,238.4],[606,937,300,314,150.1,236.9]],"charutobi":[[0,0,171,156,83.7,152.4],[342,0,172,149,83.7,142.5],[684,0,173,149,83.4,141.4],[1026,0,167,165,87.9,158.8],[1368,0,158,166,86.0,160.4],[0,167,157,171,89.0,166.4],[342,167,154,172,88.8,166.4],[684,167,171,153,83.7,151.6],[1026,167,171,138,83.7,136.8],[1368,167,178,173,86.4,169.9],[0,340,174,141,86.3,138.7],[342,340,162,160,78.7,155.8],[684,340,174,131,86.6,129.6],[1026,340,178,161,82.2,154.3],[1368,340,174,138,98.0,134.5],[0,502,170,150,63.8,144.4],[342,502,146,153,95.0,148.2],[684,502,150,168,61.8,161.1],[1026,502,167,164,75.1,160.7],[1368,502,203,204,104.8,173.3],[0,707,234,241,116.8,191.3],[342,707,292,297,146.1,219.4],[684,707,341,350,170.6,246.2]]};
 Object.assign(SPR_META,ESP_META);
 const FRU_META={"laranja":[[2,2,77,90,36.7,87.0],[81,2,77,90,40.4,87.0],[160,2,78,90,42.8,87.0],[240,2,83,75,45.0,72.0],[325,2,78,99,43.1,96.0],[405,2,77,115,42.4,112.0],[484,2,77,99,43.0,96.0],[563,2,83,75,45.3,72.0],[648,2,83,75,42.4,72.0]],"berinjela":[[2,119,79,117,41.6,114.0],[83,119,79,117,42.5,114.0],[164,119,79,117,43.0,114.0],[245,119,83,90,44.4,88.0],[330,119,79,117,42.2,114.0],[411,119,76,136,38.8,132.0],[489,119,79,117,42.7,114.0],[570,119,83,90,43.9,88.0],[655,119,83,99,43.5,96.0]]};
@@ -1001,7 +1039,7 @@ Object.assign(SPR_META,FRU_META);
    measured against it. So the scale is "put the drawn rim RIM_Y above the floor
    it stands on", and GEAR_DROP is the gap between those two in frame pixels.
    Move RIM_Y and the hoop re-scales itself. */
-const GEAR_IMG=new Image();GEAR_IMG.src='../assets-v2/hoops-dungeon/hoops-gear.png';
+const GEAR_IMG=new Image();GEAR_IMG.src=SRC.gear;
 // pasted from assets-v2/hoops-dungeon/hoops-gear.js -- regenerate, do not hand-edit
 // [sx,sy,w,h,ax,ay]; the anchor is the RIM HOLE's centre on the hoop and
 // the ball's own centre on a ball.
@@ -1047,7 +1085,7 @@ const BALL_W=18;
    Pinning it to the logo instead would make the menu's size an accident of how
    big the logo happens to be, and pinning it to the widest frame is the trap
    the pause-words pack was built to avoid. */
-const FRONT_IMG=new Image();FRONT_IMG.src='../assets-v2/hoops-dungeon/hoops-front.png';
+const FRONT_IMG=new Image();FRONT_IMG.src=SRC.front;
 /* THE SCREEN BEFORE THE SCREEN: the crawling vermin with the SABOROSA logo over
    them, then it hands to BASQUETITO. Ported from the beat 'em up's `logo.js`,
    which took it from the flying dungeon, and it reads THE SAME FILES IN PLACE
@@ -1065,9 +1103,8 @@ const FRONT_IMG=new Image();FRONT_IMG.src='../assets-v2/hoops-dungeon/hoops-fron
    ⚠️ THE PLATES ARE 3002 px WIDE AND DRAWN AT 1280. They are read straight into
    <img> rather than through anything clever -- this screen shows for three
    seconds, once, and the court behind it is not running yet. */
-const VERMIN=['001','002','003'].map(n=>{const i=new Image();
- i.src='../assets-v2/flying-dungeon/game-over/saborosa-natureza-vermes-'+n+'.webp';return i});
-const SAB_LOGO=new Image();SAB_LOGO.src='../assets-v2/flying-dungeon/saborosa-logo.webp';
+const VERMIN=SRC.vermin.map(u=>{const i=new Image();i.src=u;return i});
+const SAB_LOGO=new Image();SAB_LOGO.src=SRC.logo;
 const SPLASH={holdMs:3000,armMs:250,fadeInMs:400,fadeOutMs:600,frameMs:105,wRel:.52,yRel:.5};
 // pasted from assets-v2/hoops-dungeon/hoops-front.js -- regenerate, do not hand-edit
 // [sx,sy,w,h] per line, cut at ONE scale (0.500 of the master)
@@ -1087,6 +1124,129 @@ function drawWord(name,cx,cy,sc,align){
  ctx.imageSmoothingEnabled=true;
  ctx.drawImage(FRONT_IMG,f[0],f[1],f[2],f[3],x,cy,w,h);
  return w;
+}
+/* ================= THE LETTERED WORDS (texto-02 and texto-04) =================
+   Two masters, two packs, cut by tools/build-hoops-words.py:
+     WORD_META  texto-02 -- the P1/P2 markers, the TEMPO labels, the four words
+                for a made shot, and a dozen more lines not yet wired.
+     DUNK_META  texto-04 -- thirteen ways of saying ENTERRADA. Three more were
+                drawn (ERROU FEIO!!, ERRO BRUTAL!!, MANDOU MAL!) and the user
+                excluded them; they are not in the pack at all, so they cannot
+                be dealt. A word that must never appear is kept out by the SHAPE
+                OF THE FILE, not by a condition in the draw code.
+
+   ⚠️ ONE UNIT PER ROLE, NOT ONE PER PACK, AND THAT IS NOT A LOOPHOLE. The rule
+   is "one scale, as drawn" -- and the widest frame was only ever how you FIND
+   it. WORD_META holds a marker that rides over a player's head, a label that
+   has to fit a 24px HUD strip, and a word that fills a banner: three slots at
+   three sizes that no single number can serve. So each ROLE names one frame as
+   its reference and states how tall that frame stands; every other frame in the
+   role inherits whatever size it was drawn at against it. `SEXTOU!` stays wider
+   than `CESTA!` and `ENTERRADA BRUTAL!!` stays wider than `BORA!`, because they
+   are. Nothing is normalised to anything. */
+const WORD_IMG=new Image();WORD_IMG.src=SRC.words;
+const DUNK_IMG=new Image();DUNK_IMG.src=SRC.dunk;
+// generated by tools/build-hoops-words.py -- do not hand-edit
+// [sx,sy,w,h,ax,ay]; ax,ay is the frame centre, EXCEPT p1/p2 where it is the
+// triangle's TIP, measured off the drawing.
+const WORD_META={"saborosaSports":[2,2,1228,80,614.0,40.0],"player1":[1232,2,408,105,204.0,52.5],"player2":[2,109,421,102,210.5,51.0],"p1":[425,109,122,186,62.8,186.0],"p2":[549,109,132,188,70.8,188.0],"vai":[683,109,358,158,179.0,79.0],"meioTempo":[1043,109,810,137,405.0,68.5],"primeiro":[2,299,630,134,315.0,67.0],"tempo":[634,299,446,121,223.0,60.5],"segundoTempo":[2,435,998,126,499.0,63.0],"terceiroTempo":[2,563,1054,122,527.0,61.0],"quartoTempo":[1058,563,945,128,472.5,64.0],"primeiroQuarto":[2,693,1134,145,567.0,72.5],"segundoQuarto":[2,840,1035,138,517.5,69.0],"terceiroQuarto":[2,980,1084,129,542.0,64.5],"quartoQuarto":[1088,980,956,130,478.0,65.0],"inicio":[2,1112,352,126,176.0,63.0],"inicioDeJogo":[356,1112,888,136,444.0,68.0],"final":[1246,1112,354,122,177.0,61.0],"fimDeJogo":[2,1250,808,123,404.0,61.5],"timeA":[812,1250,352,114,176.0,57.0],"perdeu":[1166,1250,425,123,212.5,61.5],"timeB":[1593,1250,352,114,176.0,57.0],"venceu":[2,1375,477,114,238.5,57.0],"cesta":[481,1375,509,148,254.5,74.0],"ponto":[992,1375,467,132,233.5,66.0],"sexta":[1461,1375,546,168,273.0,84.0],"sextou":[2,1545,520,164,260.0,82.0]};
+const DUNK_META={"enterrada":[2,2,1044,176,522.0,88.0],"enterradaBrutal":[2,180,1590,213,795.0,106.5],"brutalDemais":[2,395,1320,210,660.0,105.0],"mandouBem":[2,607,1091,202,545.5,101.0],"otimo":[1095,607,535,204,267.5,102.0],"eitaPoha":[2,813,857,173,428.5,86.5],"eitcha":[861,813,582,160,291.0,80.0],"brabo":[1445,813,482,174,241.0,87.0],"toma":[2,989,496,177,248.0,88.5],"detonou":[500,989,819,175,409.5,87.5],"bora":[1321,989,417,144,208.5,72.0],"arraso":[2,1168,636,191,318.0,95.5],"taComTudo":[640,1168,1071,154,535.5,77.0]};
+/* ================= THE TEAM NAMES (texto-01) =================
+   texto-01 is TWO COLUMNS -- ten team names on the left, fifteen player names
+   on the right -- and they do not share a rhythm, so the cutter splits the
+   sheet at its gutter before cutting rows. The player names are packed and
+   wired to nothing yet.
+   ⚠️ THE ART IS NAMED ON THE ROSTER, beside the team it letters, so there is
+   one place that says BATIDÃO is the coconuts and `batidao` is its lettering.
+   A lookup table keyed by the display name would be a second copy of the same
+   fact, and the display name is the thing most likely to be edited. */
+const NAME_IMG=new Image();NAME_IMG.src=SRC.names;
+// generated by tools/build-hoops-words.py -- do not hand-edit
+const NAME_META={"time":[2,2,293,90,146.5,45.0],"batidao":[297,2,479,116,239.5,58.0],"saborosa":[778,2,518,100,259.0,50.0],"ostras":[1298,2,436,99,218.0,49.5],"nitros":[2,120,442,104,221.0,52.0],"malborao":[446,120,636,111,318.0,55.5],"ninjos":[1084,120,489,107,244.5,53.5],"bonitus":[2,233,510,110,255.0,55.0],"daRuaDeTras":[514,233,784,99,392.0,49.5],"donosDaBola":[2,345,764,120,382.0,60.0],"ipaneima":[768,345,479,84,239.5,42.0],"lebron":[1249,345,353,80,176.5,40.0],"erkpa":[1604,345,317,84,158.5,42.0],"juixy":[2,467,302,85,151.0,42.5],"tom":[306,467,226,69,113.0,34.5],"narutobi":[534,467,398,66,199.0,33.0],"jiraia":[934,467,318,80,159.0,40.0],"ninjo":[1254,467,304,62,152.0,31.0],"davinti":[1560,467,383,72,191.5,36.0],"diego":[2,554,241,75,120.5,37.5],"crivo":[245,554,258,86,129.0,43.0],"dibale":[505,554,302,70,151.0,35.0],"duda":[809,554,282,79,141.0,39.5],"didi":[1093,554,231,77,115.5,38.5],"nene":[1326,554,256,98,128.0,49.0]};
+/* The reference frame of each role, and how tall it stands on screen. */
+const MARK_UNIT =21/WORD_META.p1[3],              // P1 over a head, tip included
+      TEMPO_UNIT=11/WORD_META.tempo[3],           // the HUD's quarter label
+      SCORE_UNIT=27/WORD_META.cesta[3],           // CESTA! in the banner
+      DUNK_UNIT =31/DUNK_META.toma[3],            // TOMA! in the same banner
+      /* ⚠️ A TEAM NAME IS WIDTH-CONSTRAINED AND THE HUD IS THE TIGHT ONE. The
+         slot between the edge and the score is ~90px at its narrowest (a
+         three-digit score eats into it), and the widest name, DA RUA DE TRÁS,
+         is 784px drawn against BATIDÃO's 479. One unit for the role, pinned to
+         BATIDÃO -- the player's own side, and the canonical one -- then checked
+         by rendering the longest name against the biggest score. It also has to
+         stay clear of the turbo bars at y15, which is what holds it to 10.5. */
+      NAME_UNIT =10.5/NAME_META.batidao[3],
+      /* The same frames bigger, on the cards that have room. Two sizes of one
+         frame, like the logo between the splash and the menu -- not a second cut. */
+      NAME_BIG  =NAME_UNIT*1.7,
+      SAY_NAME  =NAME_UNIT*1.4;
+/* Draw one frame on its own anchor. `u` is the role's unit; `g` swells it about
+   that anchor for the banner's pop, so a word grows in place instead of
+   sliding out of centre. */
+function drawArt(img,meta,name,ax,ay,u,g){
+ const f=meta[name];
+ if(!f||!img.complete||!img.naturalWidth)return 0;
+ const k=u*(g==null?1:g),w=f[2]*k,h=f[3]*k;
+ const sm=ctx.imageSmoothingEnabled;ctx.imageSmoothingEnabled=true;
+ ctx.drawImage(img,f[0],f[1],f[2],f[3],ax-f[4]*k,ay-f[5]*k,w,h);
+ ctx.imageSmoothingEnabled=sm;
+ return w;
+}
+/* ================= DEALING A WORD WITHOUT REPLACEMENT =================
+   Asked for explicitly: "randomly sample from this, but in that way that in the
+   end it gets all the samples, so without substitution". So it is a BAG, not a
+   roll -- shuffle the whole list, deal it out, shuffle again when it is empty.
+   Over a session every word is seen the same number of times.
+   ⚠️ AND THE SEAM IS THE PART THAT GOES WRONG. pop() deals the end of the array
+   first, so a freshly shuffled bag whose last entry is the word still fading off
+   the screen shows it twice in a row -- the one repeat the player would actually
+   notice, sitting exactly where the cycle claims to start over. It is swapped
+   out before the bag is handed back. Same fix as the beat 'em up's pause and
+   game-over words. */
+function deal(b){
+ if(!b.left.length){
+  const a=b.keys.slice();
+  for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}
+  if(a.length>1&&a[a.length-1]===b.last){const j=Math.random()*(a.length-1)|0;
+   [a[a.length-1],a[j]]=[a[j],a[a.length-1]]}
+  b.left=a;
+ }
+ return b.last=b.left.pop();
+}
+/* ⚠️ THE BAGS ARE THE PACKS. `Object.keys(DUNK_META)` rather than a list typed
+   out here, so the thirteen words the cutter packed are exactly the thirteen
+   that can be dealt -- and the three the user excluded cannot come back by
+   someone copying a name into the wrong place. */
+const SCORE_BAG={keys:['cesta','ponto','sexta','sextou'],left:[],last:null},
+      DUNK_BAG ={keys:Object.keys(DUNK_META),left:[],last:null};
+/* The typed fallback, DERIVED from the key rather than kept as a second list
+   beside the first: a hand-maintained copy of sixteen words is a thing that
+   goes stale silently. It loses the accents and the exact run of exclamation
+   marks, which is the right trade for a line that only ever shows when the
+   sheet did not load. */
+const wordText=k=>k.replace(/([A-Z])/g,' $1').toUpperCase()+'!';
+/* ================= A BANNER MADE OF PIECES =================
+   `1 / 4  VS  DA RUA DE TRÁS` is three things: a drawn counter, a typed word
+   and a drawn name. The pack has no VS on any of the five sheets, so the line
+   cannot be all art -- and it must not be all type either, now the names are
+   lettered. So a banner may be a LIST of pieces, measured as one block and laid
+   out from its left edge, the same way the HUD lays out TEMPO + clock.
+   ⚠️ THE WHOLE RUN IS MEASURED BEFORE ANYTHING IS PLACED. Centring each piece
+   on W/2 in turn would stack them; centring the block keeps `VS` in the middle
+   where it reads as a word between two teams. */
+const ratioW=(a,b,cap)=>{const u=cap/TILE_REF,f=TILE_META['t'+a],g=TILE_META['t'+b];
+ return f&&g?f[2]*u+cap*.42*2+TILE_META['/'][2]*u+g[2]*u:numW(a+' / '+b,cap)};
+function partW(p,g){
+ return p.art?NAME_META[p.art][2]*SAY_NAME*g
+      : p.ratio?ratioW(p.ratio[0],p.ratio[1],11*g)
+      : txtW(p.txt,10*g);
+}
+function sayParts(parts,col,life){texts.push({parts,col,life,t:0,size:10,
+ s:parts.map(p=>p.art?'':p.ratio?p.ratio[0]+'/'+p.ratio[1]:p.txt).join('')});}
+/* A banner word that is a DRAWING. Same queue and the same life as say(). */
+function sayArt(pack,name,life=1.5){
+ texts.push({art:name,pack,life,t:0,s:wordText(name),col:'#ffd23f',
+             size:pack==='dunk'?20:16});
 }
 /* WHERE THE LOGO SITS ON EACH OF THE TWO SCREENS, and the move between them.
    The splash holds it big and centred; the menu needs the room below it, so it
@@ -1114,14 +1274,15 @@ const MODES=[{art:'mode1vcom',m:1},{art:'mode1v2p',m:2},{art:'mode2vcom',m:3}];
    lie about the spacing. */
 const MENU_TOP=126,MENU_PITCH=27,MODE_HEAD=30,MODE_TOP=96,MODE_PITCH=32,CURSOR_GAP=5;
 const fadeBlink=()=>(time*2|0)%2===0;
-/* THE END OF A RUN. The only drawn words it has are the logo and JOGAR DE NOVO?,
-   both already cut from texto-03; everything else is set type until texto-02
-   lands (VENCEU, FIM DE JOGO and the TIME ___ VENCEU phrase all live there). */
+/* THE END OF A RUN. The drawn pieces are the logo and JOGAR DE NOVO?, both cut
+   from texto-03, and the `4 / 4` out of batidão's tile family; the WORDS are
+   still set type until texto-02 lands (VENCEU, FIM DE JOGO and the
+   TIME ___ VENCEU phrase all live there). */
 function drawZeramento(){
  ctx.fillStyle='rgba(8,4,18,.82)';ctx.fillRect(0,0,W,H);
  drawWord('logo',W/2,10,.52);
  txt('CAMPEÃO',W/2,118,16,'#ffd23f','center');
- txt(STORY.length+' / '+STORY.length,W/2,146,8,'#7de0ff','center');
+ ratio(STORY.length,STORY.length,W/2,142,16,'center');
  drawWord('jogarDeNovo',W/2,170,.8);
 }
 /* THE VERMIN SCREEN. Three frames on a ~9.5fps crawl, drawn COVER -- the plates
@@ -1952,7 +2113,20 @@ function drawPlayer(p){
 function drawExtras(p,px,py,s){
  if(p.fire&&(time*16|0)%2){for(let i=0;i<5;i++){ctx.fillStyle=i%2?'#ff7a1a':'#ffd23f';ctx.fillRect(Math.round(px+rnd(-.15,.15)*p.h*s),Math.round(py-rnd(.7,1.1)*p.h*s),2,2)}}
  if(p.ctrl>=0){const c=p.ctrl?'#4ad8ff':'#ffe14a',ty=Math.round(py-(p.h+10)*s)-6,tx=Math.round(px);
-  ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(tx-3,ty-3);ctx.lineTo(tx+3,ty-3);ctx.lineTo(tx,ty+1);ctx.fill();txt(String(p.ctrl+1),tx,ty-12,8,c,'center')}
+  /* ⚠️ THE POINTER IS IN THE ART, so the frame is hung on the TRIANGLE'S TIP --
+     the anchor the cutter measured off the drawing -- at exactly the point the
+     code-drawn triangle used to end. Centring the frame on its box instead
+     would float the tip wherever the label happens to be wide, and P1 and P2
+     are not the same width.
+     ⚠️ AND THE COLOUR STOPS CARRYING THE MEANING. The old marker was yellow for
+     one player and cyan for the other because a bare `1` and `2` needed telling
+     apart at a glance; the drawing says P1 and P2 in words, so the label is the
+     identity now and both are the pack's own yellow. The typed fallback below
+     keeps the two colours, because without the drawing it needs them again.
+     ⚠️ Fixed size, not scaled by `s`: this is a UI marker that happens to sit in
+     the world, and the old one did not shrink down court either. */
+  if(WORD_IMG.complete&&WORD_IMG.naturalWidth)drawArt(WORD_IMG,WORD_META,p.ctrl?'p2':'p1',tx,ty+1,MARK_UNIT);
+  else{ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(tx-3,ty-3);ctx.lineTo(tx+3,ty-3);ctx.lineTo(tx,ty+1);ctx.fill();txt(String(p.ctrl+1),tx,ty-12,8,c,'center')}}
 }
 /* THE BALL, AND THE SQUASH IS THE ART'S OWN. The poster's six balls are one
    drawing at four heights, so the frames are not a spin and not variants -- they
@@ -1999,6 +2173,143 @@ function txtFit(s,x,y,size,col,align,maxW){
  while(sz>4){ctx.font=face(sz);if(ctx.measureText(s).width<=maxW)break;sz-=.5}
  txt(s,x,y,sz,col,align);
 }
+/* ================= THE HAND-DRAWN NUMBERS =================
+   Every number the player reads is ink, not type. The digits are batidão de
+   côco's, drawn for its TIME ATTACK mode, and this game READS THAT SHEET IN
+   PLACE -- exactly the way DA RUA DE TRÁS reads the beat 'em up's fighter
+   atlases. There is no copy of the PNG in this game's folder on purpose: a
+   re-cut over there must reach both games or it has forked the art.
+
+   ⚠️ THE PACK ALSO CARRIES n0..n100, ONE DRAWING PER WHOLE NUMBER, AND THAT IS
+   THE RIGHT ANSWER OVER THERE AND THE WRONG ONE HERE. The artist drew 0..100 at
+   HUD size and only 0..9 at card size, and TIME ATTACK reads that asymmetry as
+   an instruction: 47 is one drawing, so pick it whole. It does not carry across.
+   A whole-number tile cannot be zero-padded and this clock is M:SS, so `2:07`
+   out of tiles reads `2:7`; and a tile pack stops at 100 while an assembled
+   number does not stop. So: the card digits, assembled, `b0..b9`.
+
+   ⚠️ THE COLON IS THE `!` OUT OF THE PACK'S OWN `VAI!`. There is no colon in
+   those 123 frames, nor a full stop, nor a dash. Two squares drawn in code
+   would sit next to this ink and announce themselves, so the dot of the
+   exclamation mark is cut out and stacked twice instead -- same hand, same ink,
+   same wobble as the digits beside it. tools/build-hoops-digits.py does the
+   cutting and explains why it cannot be done by flood fill.
+
+   ⚠️ THE INK BRINGS ITS OWN COLOUR AND THAT REPLACES THE `col` ARGUMENT. These
+   numbers are yellow with a black outline because that is how they were drawn;
+   asking for '#fff' here would mean repainting a drawing. The one place colour
+   was load-bearing rather than decorative is the shot clock, which goes RED
+   under five seconds -- that is a gameplay signal, so it survives as `tint`,
+   a multiply pass that reddens the yellow and leaves the black outline black.
+
+   ⚠️ AND EVERY DRAW FALLS BACK TO TYPE, the standing rule the beat 'em up's
+   lettering follows everywhere: a sheet that fails to load must cost the look
+   and never the readout. `num` with no image behind it is `txt`. */
+const DIG_IMG=new Image();DIG_IMG.src=SRC.digits;
+// pasted from assets-v2/hoops-dungeon/hoops-digits.js -- regenerate, do not hand-edit
+// [sx,sy,w,h] INTO batidao-timeattack-game.png. `dot` is half a colon.
+const DIG_META={"0":[0,562,113,152],"1":[117,562,91,148],"2":[212,562,127,157],"3":[343,562,139,153],"4":[486,562,130,156],"5":[620,562,123,158],"6":[747,562,133,161],"7":[884,562,134,159],"8":[1022,562,130,151],"9":[1156,562,108,154],"dot":[1752,464,94,94]};
+/* THE OTHER FAMILY. ⚠️ TWO FAMILIES IS THE SHEET TALKING, NOT INDECISION: the
+   artist drew 0..100 at HUD size and only 0..9 at card size, and TIME ATTACK
+   reads that asymmetry as an instruction -- 47 is one drawing, so pick it
+   whole. The card digits answer a score and a clock, which need padding and
+   have no ceiling. A counter like `3 / 4` is the other case entirely, and it
+   is the one batidão itself sets with these.
+   ⚠️ AND THE SLASH IS WHAT FORCED THE SPLIT. It is 77px tall against a card
+   digit's 152, so `3 / 4` in card digits drew the slash at half height and it
+   read as a stray mark between two numbers. The fix is NOT to scale it up: it
+   is cut on the same row as n0..n9 and batidão only ever draws it between two
+   tiles. It is a member of this family, and families are not rescaled to suit
+   each other -- it is put back beside the relatives it was drawn with. */
+const TILE_META={"t0":[673,0,45,65],"t1":[722,0,45,65],"t2":[771,0,56,69],"t3":[831,0,45,72],"t4":[880,0,57,69],"t5":[941,0,48,64],"t6":[993,0,45,65],"t7":[1042,0,55,71],"t8":[1101,0,58,61],"t9":[1163,0,49,60],"t10":[1216,0,64,65],"t11":[1284,0,64,62],"t12":[1352,0,66,63],"t13":[1422,0,70,65],"t14":[1496,0,70,66],"t15":[1570,0,67,63],"t16":[1641,0,70,63],"t17":[1715,0,60,64],"t18":[1779,0,66,65],"t19":[1849,0,66,66],"t20":[1919,0,72,68],"t21":[0,83,68,62],"t22":[72,83,69,63],"t23":[145,83,75,66],"t24":[224,83,71,68],"t25":[299,83,70,69],"t26":[373,83,69,64],"t27":[446,83,62,67],"t28":[512,83,69,64],"t29":[585,83,62,64],"t30":[651,83,70,67],"t31":[725,83,66,67],"t32":[795,83,68,67],"t33":[867,83,72,67],"t34":[943,83,67,68],"t35":[1014,83,69,69],"t36":[1087,83,68,67],"t37":[1159,83,62,67],"t38":[1225,83,68,68],"t39":[1297,83,67,69],"t40":[1368,83,75,69],"t41":[1447,83,70,65],"t42":[1521,83,74,66],"t43":[1599,83,75,67],"t44":[1678,83,72,67],"t45":[1754,83,73,65],"t46":[1831,83,73,68],"t47":[1908,83,68,67],"t48":[0,156,72,66],"t49":[76,156,75,68],"t50":[155,156,64,66],"t51":[223,156,63,62],"t52":[290,156,65,63],"t53":[359,156,70,66],"t54":[433,156,65,66],"t55":[502,156,66,67],"t56":[572,156,70,64],"t57":[646,156,62,61],"t58":[712,156,65,64],"t59":[781,156,66,65],"t60":[851,156,69,65],"t61":[924,156,66,62],"t62":[994,156,70,64],"t63":[1068,156,70,65],"t64":[1142,156,71,66],"t65":[1217,156,69,63],"t66":[1290,156,72,65],"t67":[1366,156,67,64],"t68":[1437,156,71,65],"t69":[1512,156,73,64],"t70":[1589,156,72,67],"t71":[1665,156,68,64],"t72":[1737,156,67,63],"t73":[1808,156,75,66],"t74":[1887,156,71,63],"t75":[1962,156,71,66],"t76":[0,228,72,64],"t77":[76,228,68,62],"t78":[148,228,69,65],"t79":[221,228,67,66],"t80":[292,228,69,65],"t81":[365,228,66,63],"t82":[435,228,70,64],"t83":[509,228,70,65],"t84":[583,228,71,66],"t85":[658,228,69,63],"t86":[731,228,72,65],"t87":[807,228,67,64],"t88":[878,228,71,65],"t89":[953,228,73,64],"t90":[1030,228,72,63],"t91":[1106,228,66,62],"t92":[1176,228,70,63],"t93":[1250,228,70,64],"t94":[1324,228,71,64],"t95":[1399,228,69,63],"t96":[1472,228,72,65],"t97":[1548,228,68,64],"t98":[1620,228,73,64],"t99":[1697,228,73,64],"t100":[1774,228,95,65],"/":[603,0,66,77]};
+/* ONE TARGET HEIGHT PER SLOT, AND IT IS THE HEIGHT OF A ZERO -- `cap` below,
+   the same role `size` plays for txt(). Every other glyph inherits whatever
+   size it was DRAWN at against that zero: `1` stays narrower than `5`, and `5`
+   keeps the overshoot the artist gave it. Nothing is evened out. A slot states
+   how big its zero is and the pack's own proportions do the rest. */
+const DIG_REF=DIG_META['0'][3];
+/* Tracking and the width of a space, both as a fraction of `cap` so they scale
+   with the slot. COLON_GAP is the air between the two dots as a fraction of one
+   dot, and it is what sizes them: the pair has to come out as tall as a digit,
+   so a dot is cap/(2+COLON_GAP). The blob was drawn for a word three times this
+   size -- carried over at the pack's own scale the colon would stand taller
+   than the numbers it separates, which is the one thing punctuation may not do. */
+const DIG_TRACK=.14, DIG_SPACE=.55, COLON_GAP=.55;
+const DIG_TC=document.createElement('canvas'),dtx=DIG_TC.getContext('2d');
+/* The red pass. multiply is the whole trick: red over the yellow fill gives
+   red, red over the black outline stays black, so the drawing keeps its ink
+   instead of becoming a silhouette. destination-in then puts the glyph's own
+   alpha back, because the fillRect painted the whole tile. */
+function digBlit(f,dx,dy,dw,dh,tint){
+ if(!tint){ctx.drawImage(DIG_IMG,f[0],f[1],f[2],f[3],dx,dy,dw,dh);return}
+ if(DIG_TC.width<f[2])DIG_TC.width=f[2];
+ if(DIG_TC.height<f[3])DIG_TC.height=f[3];
+ dtx.globalCompositeOperation='source-over';dtx.clearRect(0,0,DIG_TC.width,DIG_TC.height);
+ dtx.drawImage(DIG_IMG,f[0],f[1],f[2],f[3],0,0,f[2],f[3]);
+ dtx.globalCompositeOperation='multiply';dtx.fillStyle=tint;dtx.fillRect(0,0,f[2],f[3]);
+ dtx.globalCompositeOperation='destination-in';dtx.drawImage(DIG_IMG,f[0],f[1],f[2],f[3],0,0,f[2],f[3]);
+ ctx.drawImage(DIG_TC,0,0,f[2],f[3],dx,dy,dw,dh);
+}
+/* HOW WIDE A RUN COMES OUT. Measured, never counted -- the glyphs are not one
+   width, so `s.length*something` is wrong by up to a third on a run like 11. */
+function numW(s,cap){
+ s=String(s);const u=cap/DIG_REF;let w=0;
+ for(let i=0;i<s.length;i++){const c=s[i];
+  if(i)w+=cap*DIG_TRACK;
+  w+=c===':'?cap/(2+COLON_GAP):DIG_META[c]?DIG_META[c][2]*u:cap*DIG_SPACE}
+ return w;
+}
+/* Same shape of call as txt(): x,y is the TOP of the run at the given align. */
+function num(s,x,y,cap,align='center',tint){
+ s=String(s);
+ if(!DIG_IMG.complete||!DIG_IMG.naturalWidth){txt(s,x,y,cap,tint||'#ffd23f',align);return}
+ const u=cap/DIG_REF,cy=y+cap/2;
+ let px=align==='center'?x-numW(s,cap)/2:align==='right'?x-numW(s,cap):x;
+ const sm=ctx.imageSmoothingEnabled;ctx.imageSmoothingEnabled=true;
+ for(let i=0;i<s.length;i++){const c=s[i];
+  if(i)px+=cap*DIG_TRACK;
+  if(c===':'){const d=cap/(2+COLON_GAP),g=d*COLON_GAP,f=DIG_META.dot;
+   digBlit(f,px,cy-d-g/2,d,d,tint);digBlit(f,px,cy+g/2,d,d,tint);px+=d;continue}
+  const f=DIG_META[c];
+  if(!f){px+=cap*DIG_SPACE;continue}
+  /* VERTICALLY CENTRED, not sat on a baseline -- the frames are trimmed to
+     their ink and centre-anchored in the pack, and centring is how batidão
+     assembles them. A baseline would hang `5`'s overshoot below the line. */
+  digBlit(f,px,cy-f[3]*u/2,f[2]*u,f[3]*u,tint);px+=f[2]*u;}
+ ctx.imageSmoothingEnabled=sm;
+}
+/* `3 / 4` -- the tile family, keyed by VALUE rather than assembled from digits,
+   with the pack's own slash between. Out of range falls back to the card digits
+   rather than clamping to 100 the way batidão does: a clamp is right for a quota
+   that cannot exceed its own cap and wrong for a count of however many arenas
+   someone adds later, where a silent `100 / 100` would be a lie. */
+const TILE_REF=TILE_META.t0[3];
+function ratio(a,b,x,y,cap,align='center'){
+ const fa=TILE_META['t'+a],fb=TILE_META['t'+b];
+ if(!fa||!fb){num(a+' / '+b,x,y,cap,align);return}
+ if(!DIG_IMG.complete||!DIG_IMG.naturalWidth){txt(a+' / '+b,x,y,cap,'#ffd23f',align);return}
+ const u=cap/TILE_REF,sl=TILE_META['/'],g=cap*.42,cy=y+cap/2;
+ const w=fa[2]*u+g+sl[2]*u+g+fb[2]*u;
+ let px=align==='center'?x-w/2:align==='right'?x-w:x;
+ const sm=ctx.imageSmoothingEnabled;ctx.imageSmoothingEnabled=true;
+ [fa,sl,fb].forEach((f,i)=>{if(i)px+=g;digBlit(f,px,cy-f[3]*u/2,f[2]*u,f[3]*u);px+=f[2]*u});
+ ctx.imageSmoothingEnabled=sm;
+}
+/* A TEAM NAME, drawn. `x,y` is the TOP at the given align, like txt(); returns
+   the width it took, or 0 when the sheet is not there and the caller should set
+   the name as type instead. */
+function nameW(T,u){const f=T&&NAME_META[T.art];return f?f[2]*u:0}
+function drawName(T,x,y,u,align){
+ const f=T&&NAME_META[T.art];
+ if(!f||!NAME_IMG.complete||!NAME_IMG.naturalWidth)return 0;
+ const w=f[2]*u;
+ drawArt(NAME_IMG,NAME_META,T.art,align==='left'?x+w/2:align==='right'?x-w/2:x,
+         y+f[3]*u/2,u);
+ return w;
+}
+/* How wide a TYPED run is, for the screens where words and numbers share a
+   line and the pair has to end up centred as one block. */
+const txtW=(s,size)=>{ctx.font=(Math.max(1,Math.round(size*VIEW))/VIEW)+'px "Press Start 2P", monospace';return ctx.measureText(s).width};
 const fmt=t=>{t=Math.ceil(t);return(t/60|0)+':'+String(t%60).padStart(2,'0')};
 function drawHUD(){
  ctx.fillStyle='rgba(8,4,18,.78)';ctx.fillRect(0,0,W,24);
@@ -2006,20 +2317,77 @@ function drawHUD(){
     FRUTAS when this was written; they are DA RUA DE TRÁS and DONOS DA BOLA now,
     and at a flat 8px the second one ran straight through the score -- it drew as
     `DONOS DA BOL` with the 0 sitting on top of the L. The slot is NOT the 112px
-    from the edge to the score's anchor either: the score is 16px type anchored
-    AT 118, so it eats back toward the name by however wide it currently is, and
+    from the edge to the score's anchor either: the score is ink anchored AT
+    118, so it eats back toward the name by however wide it currently is, and
     that changes the moment anyone scores ten points. So the width is measured,
-    both parts of it, and the name shrinks to whatever is actually left. */
+    both parts of it, and the name shrinks to whatever is actually left.
+    ⚠️ AND IT IS MEASURED BY numW NOW, NOT BY THE FONT. This used to lean on
+    txt() having just left ctx.font on the 16px face and then call measureText
+    on it -- which was true and fragile, and stopped being true the moment the
+    score became a drawing. The drawn digits are the narrower of the two, so
+    the name gained room rather than losing it. */
  [0,1].forEach(t=>{const T=TEAMS[t],L=t===0,x=L?6:W-6;
   const sc=String(SC[t]);
-  txt(sc,L?118:W-118,3,16,'#fff',L?'right':'left');          // sets ctx.font to the 16px face
-  const avail=118-ctx.measureText(sc).width-10;
-  txtFit(T.name,x,4,8,T.hud,L?'left':'right',avail);
+  num(sc,L?118:W-118,2,16,L?'right':'left');
+  const avail=118-numW(sc,16)-10;
+  /* ⚠️ DRAWN, THE NAME NO LONGER SHRINKS TO FIT -- and it must not. txtFit
+     measures and reduces the type until it clears the score, which is right for
+     type and wrong for a pack: four names at four scales is the thing one scale
+     per role exists to prevent. The unit is set so the LONGEST name clears the
+     NARROWEST slot instead, and `avail` stays for the typed fallback. */
+  if(!drawName(T,x,3,NAME_UNIT,L?'left':'right'))
+   txtFit(T.name,x,4,8,T.hud,L?'left':'right',avail);
   P.filter(p=>p.team===t).forEach((p,i)=>{const bx=L?6+i*44:W-46-i*44;
    ctx.fillStyle='#000';ctx.fillRect(bx,15,40,5);ctx.fillStyle=p.fire?'#ff7a1a':p.turbo>30?'#3fdc5a':'#e0a92f';ctx.fillRect(bx+1,16,Math.round(38*(p.fire?1:p.turbo/100)),3)})});
- const qs=quarter>QUARTERS?'OT':'Q'+quarter;
- txt(qs+' '+fmt(scene==='title'?QLEN:clock),W/2,4,8,'#fff','center');
- const scv=Math.max(0,Math.ceil(shotClock));txt(String(scv),W/2,14,8,scv<=5?'#ff5560':'#ffd23f','center');
+ /* ⚠️ THE LABEL IS STILL TYPE AND THE NUMBERS ARE NOT, because `Q` and `OT`
+    are letters and this is a pack of digits -- the sheet that would letter them
+    is texto-02, which is still uncut. So the line is three pieces, and they are
+    MEASURED AND LAID OUT AS ONE BLOCK rather than each centred on W/2: the
+    clock loses a digit at 0:59 and the quarter label would shuffle sideways
+    under it if the block were not sized first. */
+ /* ⚠️ `TEMPO 1`, NOT `PRIMEIRO TEMPO`. The full phrase was drawn and wired
+    first, and it crowded the clock: fourteen letters where `Q1` was two, in a
+    HUD centre 164px wide that has the clock to fit as well. The artist's call
+    was to drop the ordinal -- so the word TEMPO is cut on its own and the
+    quarter arrives as a hand-drawn digit beside it.
+    ⚠️ AND THAT MADE THE LABEL STOP CARING HOW MANY QUARTERS THERE ARE. The
+    first version looked the ordinal up in a four-long table, so a five-quarter
+    match would have run off the end of it; `TEMPO` + a number cannot.
+    OVERTIME still has no drawn word on any of the five sheets, so it stays as
+    type -- `tempoArt` is false exactly then, and the typed branch below runs. */
+ const tempoArt=quarter<=QUARTERS;
+ const ql=quarter>QUARTERS?'OT':'Q',qn=quarter>QUARTERS?'':String(quarter);
+ const cs=fmt(scene==='title'?QLEN:clock),lw=txtW(ql,8),nw=qn?numW(qn,9):0,cw=numW(cs,9);
+ /* ⚠️ THE TWO GAPS ARE NOT THE SAME GAP, and the first draft made them so: at
+    `Q 2 0:09` the quarter sat exactly as far from its own label as it did from
+    the clock, so the eye grouped it with whichever it reached first and the
+    line read as three unrelated numbers. `Q2` is ONE word and gets a letter's
+    worth of air; the clock is a separate readout and gets nine times that. */
+ const tf=tempoArt&&WORD_IMG.complete&&WORD_IMG.naturalWidth?WORD_META.tempo:null;
+ if(tf){const qs=String(quarter),tw=tf[2]*TEMPO_UNIT,qw=numW(qs,9);
+  /* ⚠️ THE SAME TWO GAPS AS BEFORE, AND NOW THEY MATTER MORE: this line is a
+     number against a number again (`TEMPO 1   1:23`). 5px binds the digit to
+     its own word; 14 holds the clock off -- the label was too close to the
+     timer at 9, which is what prompted the change. The digit comes from a
+     DIFFERENT pack than the word beside it, which is the reason for the 5 and
+     not the 3 the eye first accepts: two hands meeting need a little more air
+     than two letters of one. */
+  const hx=W/2-(tw+5+qw+14+cw)/2;
+  /* The clock's own middle: num() puts a cap-9 run at y 3..12, so its centre is
+     7.5, and the label is centred on the same line rather than sharing a top
+     edge -- the two are different heights and a shared top would stagger them. */
+  drawArt(WORD_IMG,WORD_META,'tempo',hx+tw/2,7.5,TEMPO_UNIT);
+  num(qs,hx+tw+5,3,9,'left');
+  num(cs,hx+tw+5+qw+14,3,9,'left');
+ }else{
+  let hx=W/2-(lw+nw+(qn?1:0)+9+cw)/2;
+  txt(ql,hx,4,8,'#fff','left');hx+=lw;
+  if(qn){hx+=1;num(qn,hx,3,9,'left');hx+=nw}
+  num(cs,hx+9,3,9,'left');
+ }
+ /* The shot clock is the one readout whose COLOUR carries meaning -- red under
+    five seconds -- so it is the one that asks for a tint. */
+ const scv=Math.max(0,Math.ceil(shotClock));num(String(scv),W/2,14,9,'center',scv<=5?'#ff5560':null);
 }
 /* ================= HOLD C: THE DEBUG OVERLAY =================
    ⚠️ READ THIS BEFORE TRUSTING A BOX ON SCREEN: THE CHARACTERS HAVE NO BOUNDING
@@ -2128,6 +2496,26 @@ function render(){
     anywhere the player is reading something else. */
  if(scene==='play'||scene==='break')texts.forEach(t=>{const a=t.t/t.life;
   if(t.world){const[x,y]=proj(t.x,t.y+a*30,t.z);txt(t.s,x,y,8,t.col,'center')}
+  else if(t.parts&&NAME_IMG.complete&&NAME_IMG.naturalWidth){
+   const g=t.t<.12?.5+.5*(t.t/.12):1;
+   let px=W/2-t.parts.reduce((n,p)=>n+partW(p,g),0)/2;
+   t.parts.forEach(p=>{const w=partW(p,g);
+    if(p.art)drawArt(NAME_IMG,NAME_META,p.art,px+w/2,82,SAY_NAME,g);
+    else if(p.ratio)ratio(p.ratio[0],p.ratio[1],px,82-11*g/2,11*g,'left');
+    /* ⚠️ A PIECE MAY CARRY ITS OWN COLOUR, and the separator does. `t.col` is
+       the opponent's HUD tint and it used to colour the whole line, which meant
+       something when the line was all type; now the names are lettered, a red
+       `VS` between two yellow teams is just an odd red word. The tint still
+       colours the TYPED FALLBACK, where it is the only cue left. */
+    else txt(p.txt,px,82-10*g/2,10*g,p.col||t.col,'left');
+    px+=w})}
+  else if(t.art&&(t.pack==='dunk'?DUNK_IMG:WORD_IMG).complete&&(t.pack==='dunk'?DUNK_IMG:WORD_IMG).naturalWidth){
+   /* The pop is the typed banner's, kept: it opened at 8px of a 16px line, so
+      it starts at half and swells to full. Measured about the frame's own
+      anchor, so the word grows in place rather than out of centre. */
+   const g=t.t<.12?.5+.5*(t.t/.12):1;
+   drawArt(t.pack==='dunk'?DUNK_IMG:WORD_IMG,t.pack==='dunk'?DUNK_META:WORD_META,
+           t.art,W/2,82,t.pack==='dunk'?DUNK_UNIT:SCORE_UNIT,g)}
   else{const sz=t.t<.12?Math.max(8,Math.round(t.size*t.t/.12)):t.size;txt(t.s,W/2,82-sz/2,sz,t.col,'center')}});
  if(keys.KeyC)drawDebug();
  if(scene==='play'||scene==='break'||scene==='over')drawHUD();
@@ -2179,18 +2567,49 @@ function render(){
   drawRules();
  }else if(scene==='arena'){
   drawWord('escolhaArena',W/2,MODE_HEAD);
-  // no digits were drawn on any of the five sheets, so the count stays set type
-  txt((stage+1)+' / '+PLATE_SRC.length,W/2,150,16,'#ffd23f','center');
+  /* The count is ink now -- not off these five sheets, which still carry no
+     digits, but out of batidao's TIME ATTACK pack. The slash is the pack's own. */
+  ratio(stage+1,PLATE_SRC.length,W/2,150,22,'center');
   if(fadeBlink())txt('UP / DOWN',W/2,186,8,'#7de0ff','center');
  }else if(scene==='break'){
   ctx.fillStyle='rgba(8,4,18,.6)';ctx.fillRect(0,60,W,80);
   /* halftime is the break at the MIDDLE of the match, whatever length it is */
-  txt(quarter-1===QUARTERS/2?'HALFTIME':quarter>QUARTERS?'END OF REGULATION':'END OF Q'+(quarter-1),W/2,74,12,'#ffd23f','center');
-  txt(`${TEAMS[0].name} ${SC[0]}   ${SC[1]} ${TEAMS[1].name}`,W/2,104,8,'#fff','center');
+  /* Words typed, number drawn, and the pair measured into one centred block --
+     the same split the HUD's `Q2 1:34` makes, for the same reason. */
+  const bl=quarter-1===QUARTERS/2?'HALFTIME':quarter>QUARTERS?'END OF REGULATION':'END OF Q',
+   bn=quarter-1===QUARTERS/2||quarter>QUARTERS?'':String(quarter-1),
+   blw=txtW(bl,12),bnw=bn?numW(bn,12):0;
+  let bx=W/2-(blw+(bn?3+bnw:0))/2;
+  txt(bl,bx,74,12,'#ffd23f','left');
+  if(bn)num(bn,bx+blw+3,73,12,'left');
+  /* NAME 12   7 NAME -- four pieces, two of them type and two of them ink. */
+  const A=TEAMS[0],B=TEAMS[1],as=String(SC[0]),bs=String(SC[1]),
+   drawn=nameW(A,NAME_UNIT)>0,
+   aw=drawn?nameW(A,NAME_UNIT):txtW(A.name,8),bw=drawn?nameW(B,NAME_UNIT):txtW(B.name,8),
+   aq=numW(as,10),bq=numW(bs,10);
+  let sx=W/2-(aw+6+aq+14+bq+6+bw)/2;
+  if(drawn)drawName(A,sx,103,NAME_UNIT,'left');else txt(A.name,sx,104,8,'#fff','left');
+  sx+=aw+6;
+  num(as,sx,102,10,'left');sx+=aq+14;
+  num(bs,sx,102,10,'left');sx+=bq+6;
+  if(drawn)drawName(B,sx,103,NAME_UNIT,'left');else txt(B.name,sx,104,8,'#fff','left');
  }else if(scene==='over'){
   const w=SC[0]>SC[1]?0:1;ctx.fillStyle='rgba(8,4,18,.7)';ctx.fillRect(0,50,W,110);
-  txt('FINAL',W/2,62,12,'#fff','center');txt(`${SC[0]} - ${SC[1]}`,W/2,84,20,'#ffd23f','center');
-  txt(TEAMS[w].name+' WIN!',W/2,114,12,TEAMS[w].hud,'center');if((time*2|0)%2)txt('PRESS ENTER',W/2,140,8,'#ff5560','center');
+  /* ⚠️ THE DASH IS GONE AND THAT IS THE PACK TALKING. There is no dash in it,
+     any more than there is a colon, and unlike the colon there is nothing to
+     borrow -- so the two scores are spaced instead, which is what the break
+     screen one state earlier has always done. */
+  txt('FINAL',W/2,62,12,'#fff','center');num(SC[0]+'  '+SC[1],W/2,82,20,'center');
+  /* The winner's name is drawn; WIN! is still type. ⚠️ texto-02 carries
+     `timeB` + `venceu` -- the Portuguese `TIME ___ VENCEU`, a phrase with a
+     HOLE the team name drops into, exactly this line done properly. It needs
+     the hole's gaps measured off the master the way batidão's RODADA XX is, so
+     it is left for when that is done rather than half-built here. */
+  const Wn=TEAMS[w],ww=nameW(Wn,NAME_BIG),tw2=txtW(' WIN!',12);
+  if(ww){drawName(Wn,W/2-(ww+tw2)/2,112,NAME_BIG,'left');
+   txt(' WIN!',W/2+(ww-tw2)/2,114,12,Wn.hud,'left')}
+  else txt(Wn.name+' WIN!',W/2,114,12,Wn.hud,'center');
+  if((time*2|0)%2)txt('PRESS ENTER',W/2,140,8,'#ff5560','center');
  }
  if(startT>0&&scene==='play'&&startT<1)txt('GO!',W/2,110,8,'#fff','center');
  if(paused){ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(0,0,W,H);txt('PAUSED',W/2,100,16,'#fff','center')}
