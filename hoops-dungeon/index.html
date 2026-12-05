@@ -2035,7 +2035,10 @@ const COURT_LINE='#efe6f6',COURT_PAINT=0;
 // The markings are a VIEW option, not a fixed part of the stage: over footage some
 // people want the court read clearly and some want the plate clean. O toggles it
 // (L is turbo).
-let courtLines=true;
+// ⚠️ OFF BY DEFAULT since 2026-12-05. Asked for in those words -- invisible
+//    by default, on the intro and in play, and shown only if the player
+//    presses O. This is the DEFAULT moving, not the feature going.
+let courtLines=false;
 // Hides the picture AND stops the decoder: with the plate off, nothing reads it.
 plateC.style.display=STAGE_VIDEO?'':'none';plate.style.display=STAGE_VIDEO?'':'none';
 function drawCourt(){
