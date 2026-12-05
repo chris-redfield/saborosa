@@ -4,10 +4,10 @@ const ESP_META={"espeto":[[0,0,162,171,88.4,155.8],[303,0,167,163,82.9,148.2],[6
 // native side as the beat em up measured it: 1 right, -1 left
 const ESP_NATIVE={"espeto":1,"charutobi":1};
 // ATLAS PX from bodyH (NOT the frame); the game applies SPR_UNIT
-const ESP_TALL={"espeto":105,"charutobi":98};
+const ESP_TALL={"espeto":89,"charutobi":83};
 // the source animations hoops draws from, for reference only
 // {"espeto":{"idle":[0,1,2],"walk":[3,4,5,6,7,8],"jump":[0,9,10,11,12,13],"airPunch":[0,9,14,11,15,12,13],"knockdown":[23,24,25,26,27,28]},"charutobi":{"idle":[0,1,2],"walk":[3,4,5,6,5,4],"jump":[7,8,9,10,11,12],"knockdown":[13,14,15,16,17,18]}}
 // per-pack DRAW scale, so the team matches the coconuts
-const ESP_SCALE={"espeto":0.76531,"charutobi":0.76531};
+const ESP_SCALE={"espeto":0.65051,"charutobi":0.65051};
 // burst frames -- centre-anchored, NEVER usable as a pose
 const ESP_BURST={"espeto":[29,30,31,32],"charutobi":[20,21,22]};

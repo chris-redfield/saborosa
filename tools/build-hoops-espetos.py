@@ -60,7 +60,12 @@ CENTRE_FROM = {'espeto-beat': 6, 'charutobi-beat': 7}
 # CHARUTOBI -- that difference is in the art and is not an error. Anchoring the
 # single factor on ESPETO puts him exactly on the coconut and leaves CHARUTOBI a
 # little shorter, which is what the drawings say.
-TARGET_BODY_PX = 105.0      # the coconut's entry in the game's ROSTERS table
+# ⚠️ 0.85 OF THE COCONUT SINCE 2026-12-05, asked for as "make the team 15%
+# smaller". It is written as the coconut's 105 TIMES the factor, not as the
+# number 89.25, so that the thing this is anchored to stays visible: if the
+# coconut is ever recut, the hedgehogs still come out 15% under it instead of
+# silently drifting to some other ratio.
+TARGET_BODY_PX = 105.0 * 0.85   # the coconut's ROSTERS entry, less 15%
 SCALE_ANCHOR = 'espeto-beat'
 # A frame anchored on its centre has ay near h/2; a grounded one near h. The two
 # packs average .90 and .94, so .80 separates them with room to spare. Used only
@@ -86,8 +91,16 @@ def check_game(burst, tall=None):
     ok = True
     # ROSTERS carries the height as a literal because it is declared long before
     # this file's constants are. Literal plus check beats literal alone.
+    #
+    # ⚠️ MATCHED ON THE PACK NAME, NEVER ON THE DISPLAY NAME. It used to require
+    # 'ESPETO' ... 'espeto',105] -- which held only while the character was
+    # CALLED Espeto. On 2026-12-05 he became JIRAIA and the regex stopped
+    # matching, so this check printed "no ROSTERS entry" and passed, verifying
+    # nothing on the very edit that resized him. The pack is what this tool
+    # owns and computes for; the display name is the artist's and will move
+    # again.
     for name, want in (tall or {}).items():
-        m = re.search(r"'" + name.upper() + r"'.*?'" + name + r"',(\d+)\]", s)
+        m = re.search(r"'" + name + r"',(\d+)\]", s)
         if not m:
             print('  %-10s no ROSTERS entry' % name); continue
         if int(m.group(1)) != want:

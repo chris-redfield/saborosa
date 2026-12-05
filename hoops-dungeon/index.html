@@ -162,24 +162,38 @@ const GAIT_PX=24;
    "as baratas". Flagged rather than assumed silently.) */
 const ROSTERS={
  'BATIDÃO':{art:'batidao',jersey:'#c9b98f',short:'#c9b98f',trim:'#ffe14a',hud:'#ffe14a',players:[
-  ['COCO','#8d5524','#1a0f08','coco',105],
-  ['STRONG','#e0ac69','#4a2c12','strong',105]]},
+  ['LEBRON','#8d5524','#1a0f08','coco',105],
+  ['IPANEIMA','#e0ac69','#4a2c12','strong',105]]},
  /* Colours taken straight off the two sheets: LARANJA's body yellow, BERINJELA's
     body tan, and the gloves both of them wear for the trim and the HUD. The HUD
     colour only has one job -- telling the two scores apart -- and coral reads
     clearly against BATIDÃO's yellow. */
  'SABOROSA':{art:'saborosa',jersey:'#ffea3e',short:'#c8bb9b',trim:'#f15c5e',hud:'#f15c5e',players:[
-  ['LARANJA','#ffea3e','#c8bb9b','laranja',90],
-  ['BERINJELA','#c8bb9b','#f15c5e','berinjela',117]]},
+  ['JUIXY','#ffea3e','#c8bb9b','laranja',90],
+  ['ERKPA','#c8bb9b','#f15c5e','berinjela',117]]},
  /* DA RUA DE TRÁS come out of the BEAT 'EM UP's cut, not the main game's grid --
     they are that game's own enemies, reused frame for frame. Black-and-red for
     ESPETO's spikes, yellow for the gloves both of them wear. */
  'DA RUA DE TRÁS':{art:'daRuaDeTras',jersey:'#1d1d22',short:'#e8524f',trim:'#ffe14a',hud:'#ff8a5a',players:[
-  ['ESPETO','#1d1d22','#e8524f','espeto',105],
-  ['CHARUTOBI','#e8524f','#1d1d22','charutobi',98]]},
+  ['JIRAIA','#1d1d22','#e8524f','espeto',89],
+  ['NARUTOBI','#e8524f','#1d1d22','charutobi',83]]},
  'DONOS DA BOLA':{art:'donosDaBola',jersey:'#e85a50',short:'#e85a50',trim:'#c9b98f',hud:'#ff6a5a',players:[
-  ['BARATA 2','#5c3a1e','#0e0804','barata2',210],
-  ['BARATA','#c68642','#2a1a0c','barata',210]]}};
+  /* ⚠️ 169 IS A BODY HEIGHT, NOT A FRAME HEIGHT, and the roaches are the
+     reason the distinction is written down twice. Their idle frame is 210
+     tall but 146 of that is HORNS -- two curved spikes well clear of the
+     shell -- and p.h was taking the lot, so they blocked, intercepted and
+     shoved from a head and a half of empty air. Asked for 2026-12-05:
+     "make the bounding boxes not consider their horns".
+     MEASURED, not chosen: in the idle frame the longest contiguous run of
+     ink per row jumps 50 -> 97 between y=60 and y=64, which is the top edge
+     of the shell, and the SAME row comes back for any minimum run from 70
+     to 90 -- so it is a fact about the drawing, not a threshold tuned to
+     today. Feet sit at ay 205.2, giving a body of 141.2 atlas px; times the
+     1.2 draw scale = 169, and p.h = 81 against a coconut's 50.
+     ⚠️ SPR_SCALE STAYS 1.2. The horns are still DRAWN -- this changes only
+     what the game measures, which is the whole point of the request. */
+  ['DUDA','#5c3a1e','#0e0804','barata2',169],
+  ['DIDI','#c68642','#2a1a0c','barata',169]]}};
 // Who is playing. TEAMS[0] is the left team, TEAMS[1] the right -- filled by
 // setLineup so every `TEAMS[p.team]` read site keeps working untouched.
 const TEAMS=[{},{}];
@@ -398,7 +412,7 @@ const SPR_UNIT=.48; // world units per atlas pixel
 /* PUT TWO ROSTERS ON COURT. Safe to call between games; it touches only the
    things that make a player look and measure like who they are.
 
-   ⚠️ p.h IS DERIVED, NOT CHOSEN. It is the character's full drawn height in
+   ⚠️ p.h IS DERIVED, NOT CHOSEN. It is the character's BODY height in
    world units, and it has to agree with the sprite or the game lies about the
    body: p.h sets the shadow, where a held ball sits, the player marker and the
    block reach (`o.y+o.h*1.25>p.y+p.h`). Since every pack is drawn at the one
@@ -509,7 +523,7 @@ function onKey(code){
   /* The arena list IS the stage swap, so this leans on setStage rather than
      holding a second idea of which arena is chosen: the plate behind the
      heading is the preview, and leaving the screen leaves it picked. */
-  if(UP||DOWN){attractLocked=true;setStage((stage+(DOWN?1:PLATE_SRC.length-1))%PLATE_SRC.length,true);SFX.pass()}
+  if(UP||DOWN){attractLocked=pickedStage=true;setStage((stage+(DOWN?1:PLATE_SRC.length-1))%PLATE_SRC.length,true);SFX.pass()}
   if(OK||BACK){scene='title';SFX.pass()}
  }else if(scene==='over'){if(OK)afterMatch()}
  else if(scene==='zeramento'){if(OK)zeraPress()}
@@ -525,10 +539,10 @@ function onKey(code){
     The opponent follows one rule: it stays whoever it was, and if you have just
     picked THEM, the two sides simply trade places. So nobody ever plays a mirror
     match and no third team is dragged on unasked. */
- if(code in STAGE_KEYS){attractLocked=true;setStage(STAGE_KEYS[code],true)}
+ if(code in STAGE_KEYS){attractLocked=pickedStage=true;setStage(STAGE_KEYS[code],true)}
  const pick=TEAM_KEYS[code];
  if(pick){
-  attractLocked=true;
+  attractLocked=pickedTeams=true;
   const away=pick===LINEUP[1]?LINEUP[0]:LINEUP[1];
   setLineup(pick,away);
   sayParts([{art:ROSTERS[pick].art},{txt:'  VS  ',col:'#fff'},{art:ROSTERS[away].art}],
@@ -558,6 +572,8 @@ function afterMatch(){
  scene='zeramento';startEnding();                    /* all four: the zeramento */
 }
 function startGame(m){
+ // ⚠️ FIRST, before anything reads LINEUP or stage: undo the attract shuffle.
+ restoreMatchSetup();
  mode=m;SC=[0,0];quarter=1;clock=QLEN;scene='play';paused=false;
  /* ⚠️ MODE 2 IS THE ONLY EXHIBITION. 1P VS COM and 2P VS COM are the two the
     artist said are always the coconuts, so they are the RUN; mode 2 is the one
@@ -759,7 +775,21 @@ function scoreBasket(p,pts,kind){
  SC[p.team]+=pts;cheer=1.5;p.celebrate=1.2;SFX.cheer();
  P.forEach(q=>{if(q.team!==p.team){q.streak=0;q.fire=0}else if(q!==p)q.streak=0});
  if(p.fire){p.fire--;if(!p.fire)p.streak=0}
- else if(++p.streak>=3){p.fire=4;setTimeout(()=>{say(p.name+' IS ON FIRE!','#ff7a1a',10,1.8);SFX.fire()},500)}
+ /* ⚠️ THE WORD IS DEALT NOW AND SHOWN IN HALF A SECOND. Dealing inside the
+    timeout would let a second player catch fire in the gap and take the word
+    this one is waiting on -- a swap nobody sees and nobody can reproduce. */
+ else if(++p.streak>=3){p.fire=4;const fw=deal(FIRE_BAG);
+  setTimeout(()=>{
+   /* ⚠️ THE BANNER IS ONE SLOT. Every non-world text draws centred at y=82,
+      so two live at once sit exactly on top of each other -- and the word
+      for the basket that STARTED the streak is still up when this lands
+      half a second later. It was true of the typed line this replaced too,
+      and only became obvious once both pieces were big drawn art. The fire
+      line takes the slot, the way startMatch takes it for the matchup.
+      Only banner texts go: `world` ones are the floating PERFECT /
+      REJECTED! calls pinned over a player, and they are not in the way. */
+   for(let i=texts.length-1;i>=0;i--)if(!texts[i].world)texts.splice(i,1);
+   sayParts([namePart(p,SAY_FIRE_NAME),{txt:' '},{dunk:fw}],'#ff7a1a',1.8);SFX.fire()},500)}
  /* ⚠️ TWO BAGS, SPLIT ON `kind` AND NOT ON `pts`. The typed lines this
     replaced had three sets -- dunk, three-pointer, two-pointer -- but the
     lettering was commissioned along one seam only: texto-02's CESTA! / PONTO! /
@@ -1251,7 +1281,18 @@ const MARK_UNIT =21/WORD_META.p1[3],              // P1 over a head, tip include
       /* The same frames bigger, on the cards that have room. Two sizes of one
          frame, like the logo between the splash and the menu -- not a second cut. */
       NAME_BIG  =NAME_UNIT*1.7,
-      SAY_NAME  =NAME_UNIT*1.4;
+      SAY_NAME  =NAME_UNIT*1.4,
+      /* The fire line is a NAME from one pack beside a WORD from another,
+         so the two are matched HERE, on screen, rather than by pretending
+         two scans share a dpi. TOMA! is the dunk pack's reference frame,
+         exactly as it is for DUNK_UNIT; 17 is what sits level with a name
+         at SAY_NAME without overpowering it. */
+      SAY_FIRE  =17/DUNK_META.toma[3],
+      /* The NAME in that same line, bigger than SAY_NAME. At the shared
+         banner size it read as a caption under a shout rather than half of
+         one sentence -- the two packs are drawn at different weights and
+         matching them is a judgement made on screen, not a ratio. */
+      SAY_FIRE_NAME=SAY_NAME*1.45;
 /* Draw one frame on its own anchor. `u` is the role's unit; `g` swells it about
    that anchor for the banner's pop, so a word grows in place instead of
    sliding out of centre. */
@@ -1289,8 +1330,18 @@ function deal(b){
    out here, so the thirteen words the cutter packed are exactly the thirteen
    that can be dealt -- and the three the user excluded cannot come back by
    someone copying a name into the wrong place. */
+/* ⚠️ ARRASÔ! AND TÁ COM TUDO!! LEFT THE DUNK BAG ON 2026-12-05. The artist
+   gave them a second job -- they are what the game says when a player
+   catches fire, in place of the typed `X IS ON FIRE!` -- and a word that
+   means "you are on a streak" landing on an ordinary dunk would spend the
+   line. They are SUBTRACTED from the pack rather than the dunk list being
+   retyped without them, so `the bag is the pack` still holds: the cutter
+   stays the only place the words are named, and claiming one for a new
+   role is one entry here, not two lists to keep in step. */
+const FIRE_KEYS=['arraso','taComTudo'];
 const SCORE_BAG={keys:['cesta','ponto','sexta','sextou'],left:[],last:null},
-      DUNK_BAG ={keys:Object.keys(DUNK_META),left:[],last:null};
+      DUNK_BAG ={keys:Object.keys(DUNK_META).filter(k=>!FIRE_KEYS.includes(k)),left:[],last:null},
+      FIRE_BAG ={keys:FIRE_KEYS.filter(k=>DUNK_META[k]),left:[],last:null};
 /* The typed fallback, DERIVED from the key rather than kept as a second list
    beside the first: a hand-maintained copy of sixteen words is a thing that
    goes stale silently. It loses the accents and the exact run of exclamation
@@ -1309,12 +1360,13 @@ const wordText=k=>k.replace(/([A-Z])/g,' $1').toUpperCase()+'!';
 const ratioW=(a,b,cap)=>{const u=cap/TILE_REF,f=TILE_META['t'+a],g=TILE_META['t'+b];
  return f&&g?f[2]*u+cap*.42*2+TILE_META['/'][2]*u+g[2]*u:numW(a+' / '+b,cap)};
 function partW(p,g){
- return p.art?NAME_META[p.art][2]*SAY_NAME*g
+ return p.art?NAME_META[p.art][2]*(p.u||SAY_NAME)*g
+      : p.dunk?DUNK_META[p.dunk][2]*SAY_FIRE*g
       : p.ratio?ratioW(p.ratio[0],p.ratio[1],11*g)
       : txtW(p.txt,10*g);
 }
 function sayParts(parts,col,life){texts.push({parts,col,life,t:0,size:10,
- s:parts.map(p=>p.art?'':p.ratio?p.ratio[0]+'/'+p.ratio[1]:p.txt).join('')});}
+ s:parts.map(p=>p.art?'':p.dunk?wordText(p.dunk):p.ratio?p.ratio[0]+'/'+p.ratio[1]:p.txt).join('')});}
 /* A banner word that is a DRAWING. Same queue and the same life as say(). */
 function sayArt(pack,name,life=1.5){
  texts.push({art:name,pack,life,t:0,s:wordText(name),col:'#ffd23f',
@@ -1553,7 +1605,21 @@ Object.assign(SPR_FLIP,{"espeto":1,"charutobi":1});
    ROSTERS above still agree with it.
 
    Default 1: a pack with no entry is drawn at the shared scale, as before. */
-const SPR_SCALE=Object.assign({},{"espeto":0.76531,"charutobi":0.76531});
+/* ⚠️ THIS IS THE DRAWN SIZE. tallPx in ROSTERS is the MEASURED one, and the
+   two are not the same question: this scales every pixel of the frame,
+   horns included, while tallPx is the body the game blocks and intercepts
+   against. They are equal only when the top of the silhouette IS the top of
+   the character -- true of a coconut, false of a hedgehog's spikes and of a
+   roach's horns, both of which carry a body height well under their frame.
+   What must hold is that a change HERE is answered there: rescaling the art
+   without rescaling the body leaves the game measuring a player nobody can
+   see.
+   Hedgehogs 0.65051: 15% under the coconut, 2026-12-05. Computed by
+   tools/build-hoops-espetos.py (TARGET_BODY_PX), which also CHECKS the two
+   ROSTERS literals above -- run it after touching either.
+   Roaches 1.2: 20% up, same day, and they have no tool, so their 210->252
+   was done by hand under the same rule. */
+const SPR_SCALE=Object.assign({},{"espeto":0.65051,"charutobi":0.65051,"barata":1.2,"barata2":1.2});
 /* ⚠️ PACKS WITH NO FALLEN POSE GET TIPPED OVER AT DRAW TIME. The 9x5 grid has
    no body-on-the-floor drawing -- beatemup-dungeon/src/sheets.js `has()` says so
    outright: its `down` is the main game's flattened carry pose "standing in for a
@@ -1881,7 +1947,11 @@ function setStage(i,announce){
    silently not happen. */
 const ATTRACT_EVERY=30;
 const ATTRACT_SCENES=['splash','title','modes','rules'];
-let attractT=0,attractLocked=false;
+/* `attractLocked` stops the shuffle; the two `picked` flags say WHAT the
+   player chose, which is a different question and the one that decides what
+   a starting match keeps. Browsing the arena screen locks the shuffle
+   without choosing a team, so one flag cannot answer both. */
+let attractT=0,attractLocked=false,pickedTeams=false,pickedStage=false;
 const attractPick=a=>a[Math.floor(Math.random()*a.length)];
 function shuffleAttract(first){
  const names=Object.keys(ROSTERS);
@@ -1896,6 +1966,23 @@ function shuffleAttract(first){
  for(let i=0;i<PLATE_SRC.length;i++)if(first||i!==stage)pool.push(i);
  setStage(attractPick(pool),false);
  attractT=0;
+}
+/* ⚠️ WHAT A MATCH ACTUALLY STARTS WITH, captured BEFORE the first shuffle
+   overwrites it. Read off the live values rather than retyped, so the
+   declarations above stay the only place the defaults are written. */
+const BOOT_LINEUP=LINEUP.slice(),BOOT_STAGE=stage;
+/* ⚠️ THE SHUFFLE IS A SCREENSAVER AND IT MUST NOT FOLLOW YOU INTO A MATCH.
+   It writes the REAL `LINEUP` and `stage` -- there is only one of each and
+   the renderer reads them -- so without this, whatever it last dealt became
+   the setup you played. Story mode never noticed, because startMatch sets
+   its own arena and opponent for every one of the four; the exhibition
+   (mode 2) sets neither, so it silently inherited both. Reported
+   2026-12-05: "that was only in the intro. NOT FOR THE GAME."
+   An explicit pick is kept: that is what the two flags are for, and it is
+   why they are not one. */
+function restoreMatchSetup(){
+ if(!pickedTeams)setLineup(BOOT_LINEUP[0],BOOT_LINEUP[1]);
+ if(!pickedStage)setStage(BOOT_STAGE,false);
 }
 shuffleAttract(true);
 
@@ -2536,6 +2623,16 @@ function ratio(a,b,x,y,cap,align='center'){
  [fa,sl,fb].forEach((f,i)=>{if(i)px+=g;digBlit(f,px,cy-f[3]*u/2,f[2]*u,f[3]*u);px+=f[2]*u});
  ctx.imageSmoothingEnabled=sm;
 }
+/* ⚠️ A PLAYER'S DRAWN NAME IS FOUND BY HIS DISPLAY NAME, not by a second
+   field in ROSTERS. texto-01 carries all fifteen of the artist's player
+   names and every NAME_META key is just the name folded down, so the lookup
+   IS the name -- which is the point: a rename in ROSTERS cannot leave a
+   stale art key pointing at the wrong drawing. Accents fold too, so NÊNÊ
+   would find `nene` if he is ever put on a team. A name with no frame falls
+   back to type rather than crashing partW, which indexes NAME_META without
+   checking. */
+const nameArt=n=>n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
+const namePart=(p,u)=>{const k=nameArt(p.name);return NAME_META[k]?{art:k,u}:{txt:p.name}};
 /* A TEAM NAME, drawn. `x,y` is the TOP at the given align, like txt(); returns
    the width it took, or 0 when the sheet is not there and the caller should set
    the name as type instead. */
@@ -2751,7 +2848,8 @@ function render(){
    const g=t.t<.12?.5+.5*(t.t/.12):1;
    let px=W/2-t.parts.reduce((n,p)=>n+partW(p,g),0)/2;
    t.parts.forEach(p=>{const w=partW(p,g);
-    if(p.art)drawArt(NAME_IMG,NAME_META,p.art,px+w/2,82,SAY_NAME,g);
+    if(p.art)drawArt(NAME_IMG,NAME_META,p.art,px+w/2,82,p.u||SAY_NAME,g);
+    else if(p.dunk)drawArt(DUNK_IMG,DUNK_META,p.dunk,px+w/2,82,SAY_FIRE,g);
     else if(p.ratio)ratio(p.ratio[0],p.ratio[1],px,82-11*g/2,11*g,'left');
     /* ⚠️ A PIECE MAY CARRY ITS OWN COLOUR, and the separator does. `t.col` is
        the opponent's HUD tint and it used to colour the whole line, which meant
