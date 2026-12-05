@@ -101,6 +101,12 @@ const W=400,H=225,CL=940,CD=500,FAR=94,NEAR=208;
 const HOOPS=[{x:52,z:250},{x:888,z:250}];
 const ATT=[1,0];                 // team -> index of hoop it attacks
 const RIM_Y=100,THREE=237,G=900,QLEN=120,OTLEN=60,RUN=170,TURBO=255;
+/* HOW MANY QUARTERS A MATCH IS. Was a hardcoded 4 in five different places --
+   the end test, the overtime clock, the tip-off call, the HUD and the halftime
+   caption -- which is why it is a constant now rather than a sed. Asked for
+   2026-12-04: four quarters of 2:00 is eight minutes of basketball and the
+   match wanted to be half that. */
+const QUARTERS=2;
 /* ⚠️ WHY WALKING UP AND DOWN THE COURT FELT SO SLOW, and it was not the speed --
    it was the PROJECTION, which the speed then made worse. 500 units of court
    depth are squeezed into NEAR-FAR = 114 screen px, so one world unit of z is
@@ -183,6 +189,72 @@ let LINEUP=['BATIDÃO','SABOROSA'];
    screen, because the rule has to hold however the match was started -- and
    ESCOLHA SEU TIME does not exist yet. */
 const PLAYER_TEAM='BATIDÃO';
+/* HOW GOOD THE COMPUTER IS, and every number here is a dial on an EXISTING
+   behaviour rather than a new one -- the AI is not made dumber, it is made
+   slower to reach and less accurate when it does.
+
+   ⚠️ ASKED FOR BECAUSE THE FIRST STAGE WAS UNBEATABLE: *"the enemies from the
+   first stage are very hard, they beat me up every time, lets call this hard,
+   and create easy and medium"*. So `hard` is 1.0 across the board -- it is
+   exactly the game as it played before this existed, renamed, not retuned.
+   Nothing here touches a human: every site checks `p.ctrl<0` first, so a second
+   player is never quietly nerfed alongside the computer.
+
+     shot   added to the AI's shooting chance (a probability, so an OFFSET)
+     steal  scales how often a marker tries to strip the ball
+     shove  scales how often it body-checks instead
+     block  scales its chance of rejecting a shot or a dunk
+     cover  scales its chance of leaving the floor to contest */
+const DIFF={
+ easy  :{shot:-.20,steal:.40,shove:.30,block:.40,cover:.45},
+ medium:{shot:-.09,steal:.72,shove:.65,block:.72,cover:.75},
+ hard  :{shot: 0  ,steal:1  ,shove:1  ,block:1  ,cover:1  }};
+let diff='medium';
+const D=()=>DIFF[diff]||DIFF.hard;
+/* STORY MODE -- the four-match run the artist described, 2026-12-04. You are
+   always BATIDÃO; the order of opponents and the arena for each are his.
+
+   ⚠️ ITS ENTRANCE IS A MODE, NOT A MENU ITEM, and the menu was explicitly frozen
+   while this was built. It did not need one: his own rule is that you cannot
+   choose a side *"quando vc joga sozinho"* and *"quando é dois jogadores contra
+   o computador"* -- which is exactly 1P VS COM and 2P VS COM. So those two ARE
+   the run (alone or in co-op) and 1P VS 2P stays a single match where picking a
+   team is the point. Nothing in MODO DE JOGO changed.
+
+   ⚠️ THE DIFFICULTY IS DERIVED, NOT LISTED. He said first easy, second medium,
+   last hard, and then *"if there is a fifth stage, make fourth medium as well,
+   and then fifth hard"* -- which is a rule, not a table: the first is easy, the
+   last is hard, everything between is medium. Writing it as a rule means adding
+   a fifth match needs no second edit, and it cannot drift out of step with the
+   list the way a parallel array would. */
+const STORY=[{team:'DA RUA DE TRÁS',stage:0},
+             {team:'SABOROSA',      stage:1},
+             {team:'BATIDÃO',       stage:2},
+             {team:'DONOS DA BOLA', stage:3}];
+const storyDiff=i=>i<=0?'easy':i>=STORY.length-1?'hard':'medium';
+let runMatch=-1;   /* -1 means an exhibition; 0..n-1 is which match of the run */
+/* THE THIRD MATCH IS A MIRROR -- BATIDÃO against BATIDÃO, chosen over inventing
+   a fifth team. Everything about the two sides is then identical, INCLUDING the
+   colour the scoreboard tells them apart by, so the away side borrows one. It
+   is the minimum needed to read the score, not a costume: the players are meant
+   to look the same, that is the joke. */
+const MIRROR_HUD='#7de0ff';
+function startMatch(i){
+ runMatch=i;
+ const foe=STORY[i];
+ diff=storyDiff(i);
+ /* ⚠️ announce=false: setStage would shout "STAGE 2" over the top of the line
+    below, and which arena it is was never the interesting half. */
+ setStage(foe.stage,false);
+ setLineup(PLAYER_TEAM,foe.team);
+ if(foe.team===PLAYER_TEAM)TEAMS[1].hud=MIRROR_HUD;
+ SC=[0,0];quarter=1;clock=QLEN;scene='play';paused=false;
+ tipoff(0);
+ /* ⚠️ CLEARED AFTER tipoff, NOT BEFORE. tipoff says "QUARTER 1" itself, and at
+    the start of a run match who you are playing is the thing worth the screen. */
+ texts.length=0;
+ say((i+1)+'/'+STORY.length+'  VS '+foe.team,TEAMS[1].hud,10,1.8);
+}
 ctx.imageSmoothingEnabled=false;
 
 // ================= INPUT =================
@@ -287,6 +359,7 @@ function startMusic(){
    immediately unless the answer actually moved. */
 function musicForScene(){
  if(scene==='logo')return null;                 // the vermin screen is its own silence
+ if(scene==='zeramento')return MUSIC.zeramento;
  if(scene==='play'||scene==='break')return MUSIC.arena[stage]||MUSIC.arena[0];
  return MUSIC.front;
 }
@@ -373,7 +446,7 @@ function onKey(code){
        ANY=OK||UP||DOWN||BACK;
  if(scene==='logo'){
   // armMs keeps a key still held from the page load from blowing straight past it
-  if(ANY&&splashT*1000>SPLASH.armMs)logoOut=Math.max(logoOut,0);
+  if(ANY&&splashT*1000>SPLASH.armMs&&logoOut<0)logoOut=0;
  }else if(scene==='splash'){
   // live from the first frame, hold or no hold
   if(ANY){scene='title';menuSel=0;SFX.pass()}
@@ -392,7 +465,8 @@ function onKey(code){
      heading is the preview, and leaving the screen leaves it picked. */
   if(UP||DOWN){setStage((stage+(DOWN?1:PLATE_SRC.length-1))%PLATE_SRC.length,true);SFX.pass()}
   if(OK||BACK){scene='title';SFX.pass()}
- }else if(scene==='over'){if(OK)toTitle()}
+ }else if(scene==='over'){if(OK)afterMatch()}
+ else if(scene==='zeramento'){if(OK){runMatch=-1;toTitle()}}
  else if(scene==='play'&&(code==='KeyP'||code==='Escape'))paused=!paused;
  // ⚠️ NOT inside the scene chain above -- the markings are worth toggling while
  // paused too, which is when you are actually looking at the floor.
@@ -418,17 +492,28 @@ function menuTap(){
  else if(scene==='title')MENU[menuSel].go();
  else if(scene==='modes')startGame(MODES[modeSel].m);
  else if(scene==='arena'||scene==='rules')scene='title';
- else if(scene==='over')toTitle();
+ else if(scene==='over')afterMatch();
+ else if(scene==='zeramento'){runMatch=-1;toTitle()}
  else if(paused)paused=false;
 }
-function toTitle(){scene='title';mode=0;menuSel=0;P.forEach(p=>p.ctrl=-1);SC=[0,0];tipoff(0)}
+function toTitle(){scene='title';mode=0;menuSel=0;runMatch=-1;P.forEach(p=>p.ctrl=-1);SC=[0,0];tipoff(0)}
+/* WHERE A FINISHED MATCH GOES. An exhibition goes back to the title; a run goes
+   on to the next opponent, and only while you keep winning -- losing ends it.
+   ⚠️ THE RUN IS CHECKED FIRST AND THE WIN SECOND, because `scene==='over'` is
+   reached by both kinds of match and the old code had exactly one answer. */
+function afterMatch(){
+ if(runMatch<0)return toTitle();
+ if(SC[0]<=SC[1])return toTitle();                  /* beaten: the run is over */
+ if(runMatch+1<STORY.length)return startMatch(runMatch+1);
+ scene='zeramento';                                  /* all four: the zeramento */
+}
 function startGame(m){
  mode=m;SC=[0,0];quarter=1;clock=QLEN;scene='play';paused=false;
- /* See PLAYER_TEAM. Mode 2 is 1P VS 2P, the only one that chooses. If the
-    opponent happened to be left on BATIDÃO by the 1-4 hot keys, it moves aside
-    -- an exhibition mirror is not a thing anyone asked for; the one mirror in
-    the design is story mode's third match, which will set its own lineup. */
- if(m!==2)setLineup(PLAYER_TEAM,LINEUP[1]===PLAYER_TEAM?'DA RUA DE TRÁS':LINEUP[1]);
+ /* ⚠️ MODE 2 IS THE ONLY EXHIBITION. 1P VS COM and 2P VS COM are the two the
+    artist said are always the coconuts, so they are the RUN; mode 2 is the one
+    where choosing a side is the point, so it stays a single match. If the
+    opponent was left on BATIDÃO by the 1-4 hot keys it moves aside -- the only
+    mirror in the design is story mode's third match. */
  P.forEach(p=>{p.ctrl=-1;p.fire=0;p.streak=0;p.turbo=100});
  /* WHICH PADS DRIVE WHICH BODIES, and the only difference between the three
     modes the art names. 1 is one human against the computer; 2 puts the
@@ -436,6 +521,9 @@ function startGame(m){
     puts them on THIS side, as the teammate. readCtrl only folds player 2's
     keys into player 1 while `mode<2`, so 3 needs nothing there. */
  P[0].ctrl=0;if(m===2)P[2].ctrl=1;else if(m===3)P[1].ctrl=1;
+ if(m!==2){startMatch(0);return}
+ runMatch=-1;diff='medium';
+ setLineup(PLAYER_TEAM,LINEUP[1]===PLAYER_TEAM?'DA RUA DE TRÁS':LINEUP[1]);
  texts.length=0;tipoff(0);
 }
 function tipoff(team){
@@ -444,7 +532,7 @@ function tipoff(team){
  place(h0,470-d*90,250);place(h1,470-d*30,400);place(h0.mark,470-d*40,225);place(h1.mark,470,390);
  ball.owner=null;ball.rimmed=false;poss=-1;give(h0);shotClock=24;pendingInb=null;
  startT=1.4;cam.x=470-d*60;
- if(scene==='play')say(quarter>4?'OVERTIME':'QUARTER '+quarter,'#fff',12,1.4);
+ if(scene==='play')say(quarter>QUARTERS?'OVERTIME':'QUARTER '+quarter,'#fff',12,1.4);
 }
 function inbound(team){
  const h=hoopOf(1-team),bx=h.x<470?14:926,mine=P.filter(p=>p.team===team);
@@ -458,8 +546,8 @@ function give(p){
 }
 function endQuarter(){
  SFX.buzzer();pendingInb=null;
- if(quarter>=4&&SC[0]!==SC[1]){scene='over';cheer=3;return}
- quarter++;clock=quarter>4?OTLEN:QLEN;scene='break';breakT=2.6;
+ if(quarter>=QUARTERS&&SC[0]!==SC[1]){scene='over';cheer=3;return}
+ quarter++;clock=quarter>QUARTERS?OTLEN:QLEN;scene='break';breakT=2.6;
 }
 
 // ================= ACTIONS =================
@@ -476,7 +564,7 @@ function release(p){
  const q=d<85?.9:Math.max(0,1-Math.abs(p.t-p.apex)/.22);
  if(p.ctrl>=0&&d>=85){if(q>.85)sayAt(p,'PERFECT','#7dff8a');else if(q<.3)sayAt(p,p.t<p.apex?'EARLY':'LATE','#bbb')}
  for(const o of opps(p)){
-  if(o.down<=0&&o.y>15&&dist2(o,p)<38+o.h*.1&&o.y+o.h*1.25>p.y+p.h&&Math.random()<(o.fire?.75:.55)){
+  if(o.down<=0&&o.y>15&&dist2(o,p)<38+o.h*.1&&o.y+o.h*1.25>p.y+p.h&&Math.random()<(o.fire?.75:.55)*(o.ctrl<0?D().block:1)){
    ball.owner=null;ball.st='loose';ball.y=p.y+p.h+6;ball.vx=-dirT(p.team)*rnd(150,260);ball.vz=rnd(-120,120);ball.vy=rnd(60,160);
    sayAt(o,'REJECTED!','#ff6a6a');SFX.shove();shake=.15;return}
  }
@@ -488,7 +576,10 @@ function chance(p,d,q){
  b+=(q-.55)*.35;
  const nd=Math.min(...opps(p).map(o=>o.down>0?999:dist2(o,p)));
  if(nd<30)b-=.22;else if(nd<60)b-=.1;
- if(p.fire)b+=.3;return clamp(b,.03,.97);
+ if(p.fire)b+=.3;
+ /* the computer's aim is a difficulty dial; a human's never is */
+ if(p.ctrl<0)b+=D().shot;
+ return clamp(b,.03,.97);
 }
 function launch(p,h,made,pts,kind){
  const b=ball;Object.assign(b,{owner:null,st:'shot',shooter:p,pts,made,kind,hoop:h,t:0,sx:p.x+p.face*6,sy:p.y+p.h+6,sz:p.z});
@@ -666,9 +757,9 @@ function ai(p,dt){
  }else if(b.owner){
   const man=p.mark,gx=dh.x-man.x,gz=dh.z-man.z,gl=Math.hypot(gx,gz)||1,gap=man===b.owner?22:40;
   tx=man.x+gx/gl*gap;tz=man.z+gz/gl*gap;tb=Math.hypot(tx-p.x,tz-p.z)>60&&p.turbo>20;
-  if(man===b.owner&&p.st==='run'&&dist2(p,man)<36){if(Math.random()<dt*.9)steal(p);else if(p.turbo>40&&Math.random()<dt*.18)shove(p)}
+  if(man===b.owner&&p.st==='run'&&dist2(p,man)<36){if(Math.random()<dt*.9*D().steal)steal(p);else if(p.turbo>40&&Math.random()<dt*.18*D().shove)shove(p)}
   const s=b.owner;
-  if(s&&p.st==='run'&&A.jcd<=0&&s.team!==p.team&&((s.st==='jumpshot'&&dist2(s,p)<45)||(s.st==='dunk'&&dist2(s,p)<70))){A.jcd=1;if(Math.random()<.6)jump(p)}
+  if(s&&p.st==='run'&&A.jcd<=0&&s.team!==p.team&&((s.st==='jumpshot'&&dist2(s,p)<45)||(s.st==='dunk'&&dist2(s,p)<70))){A.jcd=1;if(Math.random()<.6*D().cover)jump(p)}
  }else{
   if(b.st==='shot'){const hh=b.hoop,sd=hh.x>470?1:-1;tx=hh.x-sd*rnd(30,50);tz=hh.z+(p.id%2?45:-45)+p.team*10;tb=p.turbo>30}
   else if(b.st==='loose'){
@@ -713,7 +804,7 @@ function updPlayer(p,dt){
   p.t+=dt;const u=Math.min(1,p.t/p.T),e=u*u*(3-2*u);
   p.x=p.x0+(p.x1-p.x0)*e;p.z=p.z0+(p.z1-p.z0)*e;p.y=p.y0+(p.yEnd-p.y0)*u+4*p.peak*u*(1-u);
   if(u>.55&&!p.blockChk){p.blockChk=true;
-   for(const o of opps(p))if(o.down<=0&&o.y>25&&dist2(o,p)<34&&Math.random()<.35&&ball.owner===p){
+   for(const o of opps(p))if(o.down<=0&&o.y>25&&dist2(o,p)<34&&Math.random()<.35*(o.ctrl<0?D().block:1)&&ball.owner===p){
     Object.assign(ball,{owner:null,st:'loose',y:p.y+p.h+6,vx:-dirT(p.team)*220,vz:rnd(-100,100),vy:100});
     p.st='jump';p.vy=0;sayAt(o,'REJECTED!','#ff6a6a');SFX.shove();shake=.2;break}}
   if(p.st==='dunk'&&u>=1)finishDunk(p);
@@ -805,6 +896,22 @@ const CAM_DEAD=70,
          target to the far side of the court. It sits just above TURBO (255), so
          ordinary following is never rate-limited and stays exactly 1:1. */
       CAM_MAXSPD=300;
+/* ⚠️ A DAMPED CAMERA WAS TRIED HERE ON 2026-12-04 AND REMOVED THE SAME DAY.
+   The ask was fair -- a cross-court pass made this chase at a flat CAM_MAXSPD,
+   which reads as a slam -- and the fix was the usual one, a critically damped
+   spring easing in and out of the move. It made the backdrop GAG AND JUDDER and
+   was reverted on sight.
+
+   The reason is specific to this game and it is worth not rediscovering: CAMERA
+   POSITION IS WHAT SCRUBS THE VIDEO PLATE. A constant-velocity follow asks the
+   decoder for an even march of frames; a spring asks for an accelerating one
+   that never quite stops, and seeking cannot keep up with either the ramp or
+   the endless hundredths of a pixel at the tail. CAM_DEAD and this flat clamp
+   are not a crude version of a smooth camera -- they are what the plate needs.
+
+   So if the slam is attacked again, attack it somewhere that does not change
+   the SHAPE of the camera's motion: the target (frame the pass's midpoint
+   rather than the ball) or the trigger, not the easing. */
 function camera(dt){
  const b=ball,tgt=b.owner?b.owner.x:b.x;
  let want=cam.x;
@@ -826,8 +933,14 @@ function update(dt){
     snap the logo, and a press during the hold slides it up instead of cutting. */
  if(scene==='logo'||scene==='splash')splashT+=dt;
  if(scene==='logo'){
-  // it leaves on its own; a press only brings the exit forward
-  if(logoOut<0&&splashT*1000>SPLASH.holdMs+SPLASH.fadeInMs)logoOut=0;
+  /* ⚠️ IT WAITS FOR A PRESS NOW -- it used to leave on its own after holdMs,
+     which is what the beat 'em up's logo.js does and why it was ported that
+     way. Changed by request 2026-12-04 for a reason that is not about pacing:
+     A BROWSER WILL NOT PLAY AUDIO UNTIL THE PLAYER HAS TOUCHED SOMETHING. An
+     auto-advancing first screen reaches the menu with no gesture ever made, so
+     the first track is refused and the retry in initAudio has nothing to fire
+     on. Making the front door a door means the gesture always happens, exactly
+     once, before any music is asked for. holdMs is kept as the ARMING delay. */
   if(logoOut>=0&&(logoOut+=dt)*1000>SPLASH.fadeOutMs){scene='splash';splashT=0}
  }
  logoA=clamp(logoA+(scene==='splash'?-dt/LOGO_MOVE:dt/LOGO_MOVE),0,1);
@@ -903,6 +1016,9 @@ const GEAR_DROP=351.0, GEAR_POLE_X=39.9;
 // ...and the whole ring's depth including its ink, which is what the net
 // hides behind: nothing between the hole and this is see-through.
 const GEAR_RIM_W=119.4, GEAR_RIM_H=33.7, GEAR_RIM_OH=60.0;
+// the ring's outer box [x0,y0,x1,y1] in frame px, measured FROM THE ANCHOR.
+// The game clips the near half out of this to draw it after the ball.
+const GEAR_RIM_BOX=[-81.9, -30.1, 70.9, 29.6];
 // ball frames: roundest first, flattest last -- the squash, as drawn.
 
 /* WORLD UNITS PER FRAME PIXEL for the hoop -- the whole of its scale, and it is
@@ -998,6 +1114,16 @@ const MODES=[{art:'mode1vcom',m:1},{art:'mode1v2p',m:2},{art:'mode2vcom',m:3}];
    lie about the spacing. */
 const MENU_TOP=126,MENU_PITCH=27,MODE_HEAD=30,MODE_TOP=96,MODE_PITCH=32,CURSOR_GAP=5;
 const fadeBlink=()=>(time*2|0)%2===0;
+/* THE END OF A RUN. The only drawn words it has are the logo and JOGAR DE NOVO?,
+   both already cut from texto-03; everything else is set type until texto-02
+   lands (VENCEU, FIM DE JOGO and the TIME ___ VENCEU phrase all live there). */
+function drawZeramento(){
+ ctx.fillStyle='rgba(8,4,18,.82)';ctx.fillRect(0,0,W,H);
+ drawWord('logo',W/2,10,.52);
+ txt('CAMPEÃO',W/2,118,16,'#ffd23f','center');
+ txt(STORY.length+' / '+STORY.length,W/2,146,8,'#7de0ff','center');
+ drawWord('jogarDeNovo',W/2,170,.8);
+}
 /* THE VERMIN SCREEN. Three frames on a ~9.5fps crawl, drawn COVER -- the plates
    are 4:3-ish and the canvas is 16:9, so they are scaled to FILL and
    centre-cropped. `contain` would pillarbox and put black bars either side of
@@ -1691,6 +1817,39 @@ function drawHoop(h){
  ctx.drawImage(GEAR_IMG,sx,sy,w,ht,-ax*k,-ay*k,w*k,ht*k);ctx.restore();
  drawNet(px,py,k);
 }
+/* THE NEAR HALF OF THE RING, DRAWN AGAIN AFTER THE BALL -- so a shot drops
+   THROUGH the hoop instead of over it.
+
+   ⚠️ THE RING IS NOT AT ONE DEPTH, WHICH IS WHY ONE SPRITE COULD NEVER GET THIS
+   RIGHT. It is a circle lying in a horizontal plane: its far edge is a good 17
+   world units BEHIND the hoop's centre and its near edge the same distance in
+   FRONT. A ball falling through sits between the two, so it has to be drawn
+   over one and under the other. As a single sprite at a single z it was always
+   over both, and the ball skated across the front of the rim.
+
+   The fix is not a special case, it is telling the sorter the truth: this piece
+   is registered at `h.z + RIM_R`, the near edge's ACTUAL depth, and the ordinary
+   z sort does the rest -- including for players, who now correctly pass in front
+   of the rim when they are nearer than it.
+
+   It redraws the WHOLE frame clipped to the lower half of the ring's own box.
+   Clipping by y alone would catch the pole and the backboard, which live in the
+   same band and belong behind the ball. The clip is applied inside the flip, so
+   the far hoop needs no second set of numbers. */
+function drawHoopNear(h){
+ if(!GEAR_IMG.complete||!GEAR_IMG.naturalWidth)return;
+ const d=h.x<470?1:-1;
+ const[sx,sy,w,ht,ax,ay]=GEAR_META.hoop,[px,py,s]=proj(h.x,RIM_Y,h.z),k=HOOP_UNIT*s;
+ const[bx0,,bx1,by1]=GEAR_RIM_BOX;
+ ctx.save();ctx.translate(px,py);ctx.scale(d,1);ctx.imageSmoothingEnabled=true;
+ ctx.beginPath();ctx.rect(bx0*k,0,(bx1-bx0)*k,(by1+1)*k);ctx.clip();
+ ctx.drawImage(GEAR_IMG,sx,sy,w,ht,-ax*k,-ay*k,w*k,ht*k);
+ ctx.restore();
+}
+/* How deep the ring is, in world units -- half its drawn width through the same
+   scale the hoop is drawn at. The near and far edges sit this far either side of
+   h.z, which is the whole basis of the split above. */
+const RIM_R=GEAR_RIM_W*.5*HOOP_UNIT;
 /* THE NET, WHICH THE DRAWING DOES NOT HAVE. The poster's hoop is a bare ring, so
    this is the one part of the hoop still drawn in code -- asked for after seeing
    the art in play.
@@ -1858,7 +2017,7 @@ function drawHUD(){
   txtFit(T.name,x,4,8,T.hud,L?'left':'right',avail);
   P.filter(p=>p.team===t).forEach((p,i)=>{const bx=L?6+i*44:W-46-i*44;
    ctx.fillStyle='#000';ctx.fillRect(bx,15,40,5);ctx.fillStyle=p.fire?'#ff7a1a':p.turbo>30?'#3fdc5a':'#e0a92f';ctx.fillRect(bx+1,16,Math.round(38*(p.fire?1:p.turbo/100)),3)})});
- const qs=quarter>4?'OT':'Q'+quarter;
+ const qs=quarter>QUARTERS?'OT':'Q'+quarter;
  txt(qs+' '+fmt(scene==='title'?QLEN:clock),W/2,4,8,'#fff','center');
  const scv=Math.max(0,Math.ceil(shotClock));txt(String(scv),W/2,14,8,scv<=5?'#ff5560':'#ffd23f','center');
 }
@@ -1953,7 +2112,11 @@ function render(){
  if(scene==='logo'){drawSplash();ctx.restore();return}
  if(shake>0)ctx.translate(Math.round(rnd(-2,2)),Math.round(rnd(-2,2)));
  drawCourt();
- const list=[...P.map(p=>({z:p.z,f:()=>drawPlayer(p)})),...HOOPS.map(h=>({z:h.z-.5,f:()=>drawHoop(h)})),{z:ball.z+.6,f:drawBall}];
+ const list=[...P.map(p=>({z:p.z,f:()=>drawPlayer(p)})),
+   ...HOOPS.map(h=>({z:h.z-.5,f:()=>drawHoop(h)})),
+   // the ring's near edge, at the depth it actually has -- see drawHoopNear
+   ...HOOPS.map(h=>({z:h.z+RIM_R,f:()=>drawHoopNear(h)})),
+   {z:ball.z+.6,f:drawBall}];
  list.sort((a,b)=>a.z-b.z).forEach(o=>o.f());
  parts.forEach(q=>{const[x,y]=proj(q.x,q.y,q.z);ctx.fillStyle=q.c;ctx.fillRect(Math.round(x),Math.round(y),2,2)});
  if(!STAGE_WHITE&&!STAGE_VIDEO)ctx.drawImage(front,-Math.round((cam.x-222)*.7),H-20);
@@ -1968,6 +2131,7 @@ function render(){
   else{const sz=t.t<.12?Math.max(8,Math.round(t.size*t.t/.12)):t.size;txt(t.s,W/2,82-sz/2,sz,t.col,'center')}});
  if(keys.KeyC)drawDebug();
  if(scene==='play'||scene==='break'||scene==='over')drawHUD();
+ if(scene==='zeramento')drawZeramento();
  if(scene==='splash'||scene==='title'||scene==='modes'||scene==='arena'||scene==='rules'){
   /* ONE VEIL FOR THE WHOLE FRONT END, and it deepens as you go in. The court is
      a busy photograph and hand-drawn lettering carries no shadow of its own, so
@@ -2020,7 +2184,8 @@ function render(){
   if(fadeBlink())txt('UP / DOWN',W/2,186,8,'#7de0ff','center');
  }else if(scene==='break'){
   ctx.fillStyle='rgba(8,4,18,.6)';ctx.fillRect(0,60,W,80);
-  txt(quarter===3?'HALFTIME':quarter>4?'END OF REGULATION':'END OF Q'+(quarter-1),W/2,74,12,'#ffd23f','center');
+  /* halftime is the break at the MIDDLE of the match, whatever length it is */
+  txt(quarter-1===QUARTERS/2?'HALFTIME':quarter>QUARTERS?'END OF REGULATION':'END OF Q'+(quarter-1),W/2,74,12,'#ffd23f','center');
   txt(`${TEAMS[0].name} ${SC[0]}   ${SC[1]} ${TEAMS[1].name}`,W/2,104,8,'#fff','center');
  }else if(scene==='over'){
   const w=SC[0]>SC[1]?0:1;ctx.fillStyle='rgba(8,4,18,.7)';ctx.fillRect(0,50,W,110);

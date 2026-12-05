@@ -12,4 +12,7 @@ const GEAR_DROP=351.0, GEAR_POLE_X=39.9;
 // ...and the whole ring's depth including its ink, which is what the net
 // hides behind: nothing between the hole and this is see-through.
 const GEAR_RIM_W=119.4, GEAR_RIM_H=33.7, GEAR_RIM_OH=60.0;
+// the ring's outer box [x0,y0,x1,y1] in frame px, measured FROM THE ANCHOR.
+// The game clips the near half out of this to draw it after the ball.
+const GEAR_RIM_BOX=[-81.9, -30.1, 70.9, 29.6];
 // ball frames: roundest first, flattest last -- the squash, as drawn.
