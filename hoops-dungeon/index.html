@@ -130,38 +130,59 @@ const GAIT_PX=24;
    means "the other one" -- so this table is the squad list and TEAMS below is
    who turned up today.
 
-   ⚠️ THE BARATAS ARE STILL HERE ON PURPOSE. The FRUTAS took their place as the
+   ⚠️ DONOS DA BOLA (the roaches) ARE STILL HERE ON PURPOSE. SABOROSA took their place as the
    standard opponent, but the roaches are the BOSS TEAM, so nothing about them
    was deleted: same colours, same two players, same sprite packs. Putting them
-   back on court is the one line `setLineup('COCONUTS','BARATAS')`.
+   back on court is the one line `setLineup('BATIDÃO','DONOS DA BOLA')`.
 
    Each player is [name, skin, hair, sprite pack, side-on idle height in ATLAS
    PIXELS]. The last number is the only size knob a character has, and it is
    measured off the art rather than chosen -- see SPR_UNIT. */
+/* ⚠️ THE KEY IS THE NAME ON THE SCOREBOARD -- there is no second display label,
+   because two names for one team is how a rename half-lands. Settled by the
+   artist 2026-12-04, and every one of these is a name he drew on texto-01:
+     coquinhos  -> BATIDÃO          (the player's side, always)
+     espetinhos -> DA RUA DE TRÁS
+     frutas     -> SABOROSA
+     baratas    -> DONOS DA BOLA
+   `TIME` is NOT part of the name. It is a separate drawn word on texto-02, for
+   the phrase `TIME ___ VENCEU`, so folding it in here would letter it twice.
+   (He wrote "as batatas" for the fourth; there is no potato anywhere in this
+   repo and the cockroaches are the team that exists, so it reads as a slip for
+   "as baratas". Flagged rather than assumed silently.) */
 const ROSTERS={
- COCONUTS:{jersey:'#c9b98f',short:'#c9b98f',trim:'#ffe14a',hud:'#ffe14a',players:[
+ 'BATIDÃO':{jersey:'#c9b98f',short:'#c9b98f',trim:'#ffe14a',hud:'#ffe14a',players:[
   ['COCO','#8d5524','#1a0f08','coco',105],
   ['STRONG','#e0ac69','#4a2c12','strong',105]]},
  /* Colours taken straight off the two sheets: LARANJA's body yellow, BERINJELA's
     body tan, and the gloves both of them wear for the trim and the HUD. The HUD
     colour only has one job -- telling the two scores apart -- and coral reads
-    clearly against the COCONUTS' yellow. */
- FRUTAS:{jersey:'#ffea3e',short:'#c8bb9b',trim:'#f15c5e',hud:'#f15c5e',players:[
+    clearly against BATIDÃO's yellow. */
+ 'SABOROSA':{jersey:'#ffea3e',short:'#c8bb9b',trim:'#f15c5e',hud:'#f15c5e',players:[
   ['LARANJA','#ffea3e','#c8bb9b','laranja',90],
   ['BERINJELA','#c8bb9b','#f15c5e','berinjela',117]]},
- /* THE ESPETOS come out of the BEAT 'EM UP's cut, not the main game's grid --
+ /* DA RUA DE TRÁS come out of the BEAT 'EM UP's cut, not the main game's grid --
     they are that game's own enemies, reused frame for frame. Black-and-red for
     ESPETO's spikes, yellow for the gloves both of them wear. */
- ESPETOS:{jersey:'#1d1d22',short:'#e8524f',trim:'#ffe14a',hud:'#ff8a5a',players:[
+ 'DA RUA DE TRÁS':{jersey:'#1d1d22',short:'#e8524f',trim:'#ffe14a',hud:'#ff8a5a',players:[
   ['ESPETO','#1d1d22','#e8524f','espeto',105],
   ['CHARUTOBI','#e8524f','#1d1d22','charutobi',98]]},
- BARATAS:{jersey:'#e85a50',short:'#e85a50',trim:'#c9b98f',hud:'#ff6a5a',players:[
+ 'DONOS DA BOLA':{jersey:'#e85a50',short:'#e85a50',trim:'#c9b98f',hud:'#ff6a5a',players:[
   ['BARATA 2','#5c3a1e','#0e0804','barata2',210],
   ['BARATA','#c68642','#2a1a0c','barata',210]]}};
 // Who is playing. TEAMS[0] is the left team, TEAMS[1] the right -- filled by
 // setLineup so every `TEAMS[p.team]` read site keeps working untouched.
 const TEAMS=[{},{}];
-let LINEUP=['COCONUTS','FRUTAS'];
+let LINEUP=['BATIDÃO','SABOROSA'];
+/* ⚠️ THE PLAYER'S SIDE IS BATIDÃO AND IN MOST MODES IT IS NOT A CHOICE.
+   The artist's rule, 2026-12-04: *"quando vc joga sozinho não tem opção de
+   escolher time, sempre é com os coquinhos... quando é dois jogadores contra o
+   computador tbm. Só no modo player 1 contra player 2 é possível escolher um
+   time."* So picking a side exists in ONE of the three modes, and the other two
+   are always the coconuts. `startGame` enforces it rather than the select
+   screen, because the rule has to hold however the match was started -- and
+   ESCOLHA SEU TIME does not exist yet. */
+const PLAYER_TEAM='BATIDÃO';
 ctx.imageSmoothingEnabled=false;
 
 // ================= INPUT =================
@@ -201,13 +222,74 @@ cv.addEventListener('pointerdown',()=>{initAudio();menuTap()});
 
 // ================= AUDIO =================
 let AC=null;
-function initAudio(){if(AC)return;try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}
+function initAudio(){
+ /* ⚠️ THE MUSIC RETRY LIVES HERE because this is the one function every key,
+    tap and button already funnels through -- so it is the first moment a
+    browser will let anything sound. */
+ startMusic();
+ if(AC)return;try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}
 function tone(f,d,type='square',v=.05,slide=0){if(!AC)return;try{const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime;o.type=type;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.linearRampToValueAtTime(Math.max(20,f+slide),t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(AC.destination);o.start(t);o.stop(t+d)}catch(e){}}
 function noise(d,v=.08,hp=800){if(!AC)return;try{const n=AC.sampleRate*d|0,buf=AC.createBuffer(1,n,AC.sampleRate),a=buf.getChannelData(0);for(let i=0;i<n;i++)a[i]=(Math.random()*2-1)*(1-i/n);const s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();f.type='highpass';f.frequency.value=hp;g.gain.value=v;s.buffer=buf;s.connect(f).connect(g).connect(AC.destination);s.start()}catch(e){}}
 const SFX={bounce:()=>tone(110,.07,'square',.05,-40),swish:()=>noise(.3,.07,2500),rim:()=>tone(420,.15,'triangle',.08,-200),
  dunk:()=>{tone(90,.35,'sawtooth',.09,-50);noise(.7,.1,300)},buzzer:()=>tone(150,1,'sawtooth',.06),steal:()=>tone(650,.09,'square',.05,400),
  pass:()=>tone(520,.05,'square',.03,120),shove:()=>{tone(140,.12,'square',.07,-80);noise(.12,.06,200)},jump:()=>tone(300,.12,'square',.03,250),
  cheer:()=>noise(1.2,.06,600),fire:()=>{tone(300,.5,'sawtooth',.05,600)}};
+
+// ================= MUSIC =================
+/* SIX TRACKS, AND THIS GAME HAD NO MUSIC AT ALL BEFORE THEM -- every sound in
+   it until now was an oscillator built in initAudio. Masters arrived 2026-12-04
+   as 260 kbps AAC (plus a cover-art stream each); what ships is 128k MP3
+   normalised to -16 LUFS by tools/compress-beat-soundtrack.py, the same
+   pipeline and the same target as the beat 'em up's soundtrack.
+
+   ⚠️ <audio> ELEMENTS, NOT fetch + decodeAudioData, AND THAT IS DELIBERATE.
+   The beat 'em up loads its music through fetch, which means it cannot run from
+   a file:// page at all -- and this game IS opened by double-clicking its
+   index.html. A media element loads a file:// sibling happily. It also means
+   the 18 MB is streamed as needed rather than decoded up front into ~200 MB of
+   PCM, which for six three-minute beds is the difference that matters.
+
+   ⚠️ THE FILE IS NAMED AFTER THE SONG AND THIS TABLE NAMES THE JOB. Same split
+   the beat 'em up arrived at the hard way: bake the role into the filename and
+   today's running order is frozen into an asset. Assignments are the artist's,
+   2026-12-04: "game basquete" on the select screens, "game 1..4" on arenas 1-4,
+   "game (menu)" on the zeramento. */
+const MUSIC_DIR='../assets-v2/hoops-dungeon/sound/';
+const MUSIC={front:'game-basquete',arena:['game-1','game-2','game-3','game-4'],
+             zeramento:'game-menu'};
+const MUSIC_VOL=.55;
+/* ⚠️ BROWSERS WILL NOT PLAY ANYTHING UNTIL THE PLAYER HAS TOUCHED SOMETHING, so
+   `want` remembers what SHOULD be playing and `playNow` is retried from
+   initAudio -- which every key and every tap already calls. Without that the
+   splash asks for a track, is refused once, and the game stays silent for the
+   rest of the run with no error anywhere. */
+const mus={el:null,key:null,want:null};
+function playMusic(key){
+ if(mus.want===key)return;
+ mus.want=key;
+ if(!key){stopMusic();return}
+ startMusic();
+}
+function stopMusic(){if(mus.el){mus.el.pause();mus.el=null;mus.key=null}}
+function startMusic(){
+ const key=mus.want;
+ if(!key||mus.key===key)return;
+ stopMusic();
+ const a=new Audio(MUSIC_DIR+key+'.mp3');
+ a.loop=true;a.volume=MUSIC_VOL;
+ /* A refused play() is the normal case before the first gesture, not a fault:
+    `key` is left unset so the next initAudio tries again. */
+ a.play().then(()=>{mus.el=a;mus.key=key}).catch(()=>{});
+ mus.el=a;
+}
+/* WHAT SHOULD BE SOUNDING RIGHT NOW, as one answer rather than a play() call
+   sprinkled through every scene change. Called every frame; playMusic returns
+   immediately unless the answer actually moved. */
+function musicForScene(){
+ if(scene==='logo')return null;                 // the vermin screen is its own silence
+ if(scene==='play'||scene==='break')return MUSIC.arena[stage]||MUSIC.arena[0];
+ return MUSIC.front;
+}
 
 // ================= STATE =================
 let mode=0,scene='logo',menuSel=0,modeSel=0,paused=false;
@@ -273,8 +355,8 @@ function place(p,x,z){Object.assign(p,{x,z,y:0,vx:0,vz:0,vy:0,st:'run',down:0,in
 
 // ================= FLOW =================
 // Which number key is which team. 1 is the starting side.
-const TEAM_KEYS={Digit1:'COCONUTS',Digit2:'FRUTAS',Digit3:'ESPETOS',Digit4:'BARATAS',
-                 Numpad1:'COCONUTS',Numpad2:'FRUTAS',Numpad3:'ESPETOS',Numpad4:'BARATAS'};
+const TEAM_KEYS={Digit1:'BATIDÃO',Digit2:'SABOROSA',Digit3:'DA RUA DE TRÁS',Digit4:'DONOS DA BOLA',
+                 Numpad1:'BATIDÃO',Numpad2:'SABOROSA',Numpad3:'DA RUA DE TRÁS',Numpad4:'DONOS DA BOLA'};
 /* 5-8 PICK THE STAGE, and deliberately the SAME keys on the title and mid-game.
    The ask was to choose a stage before entering; the swap turned out to be cheap
    enough to leave live, so rather than a select screen that does one thing and a
@@ -342,6 +424,11 @@ function menuTap(){
 function toTitle(){scene='title';mode=0;menuSel=0;P.forEach(p=>p.ctrl=-1);SC=[0,0];tipoff(0)}
 function startGame(m){
  mode=m;SC=[0,0];quarter=1;clock=QLEN;scene='play';paused=false;
+ /* See PLAYER_TEAM. Mode 2 is 1P VS 2P, the only one that chooses. If the
+    opponent happened to be left on BATIDÃO by the 1-4 hot keys, it moves aside
+    -- an exhibition mirror is not a thing anyone asked for; the one mirror in
+    the design is story mode's third match, which will set its own lineup. */
+ if(m!==2)setLineup(PLAYER_TEAM,LINEUP[1]===PLAYER_TEAM?'DA RUA DE TRÁS':LINEUP[1]);
  P.forEach(p=>{p.ctrl=-1;p.fire=0;p.streak=0;p.turbo=100});
  /* WHICH PADS DRIVE WHICH BODIES, and the only difference between the three
     modes the art names. 1 is one human against the computer; 2 puts the
@@ -758,7 +845,7 @@ const SPR_SRC="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABAAAAAwyCAMAAAAynjN
 const SPR_META={"coco":[[212,2849,100,94,45.5,87.6],[0,2651,103,99,43.4,90.0],[515,2339,106,103,45.8,91.8],[102,1554,101,116,44.8,98.4],[912,1554,91,114,42.4,94.2],[91,1673,84,113,39.7,88.8],[176,1673,85,113,34.9,94.6],[262,1673,85,113,39.7,93.1],[0,1673,90,114,41.7,96.0],[601,2945,106,88,48.0,81.6],[622,2339,100,103,45.5,96.6],[734,2849,103,92,48.6,84.0],[590,2232,98,105,45.3,96.6],[708,2945,106,88,48.1,81.6],[546,2751,143,95,51.8,90.0],[689,2232,98,105,45.2,96.6],[838,2849,137,92,57.3,86.4],[723,2339,111,103,50.5,91.8],[209,2651,126,98,40.3,91.8],[313,2849,100,94,45.9,87.0],[774,2014,114,107,53.1,101.4],[257,2549,113,100,56.5,92.2],[348,1673,127,113,46.2,90.6],[336,2651,107,98,32.7,92.4],[444,2651,91,98,49.1,91.8],[0,3038,92,84,51.2,78.0],[536,2651,91,98,49.5,91.2],[690,2751,153,95,57.5,89.4],[304,1554,109,115,46.4,92.2],[204,1554,99,116,44.2,91.5],[224,2945,90,90,45.0,83.4],[512,2945,88,89,39.6,82.2],[132,2945,91,91,43.2,86.4],[315,2945,91,90,47.1,84.6],[835,2339,99,103,49.1,92.4],[641,2124,107,106,51.7,90.6],[407,2945,104,90,41.0,79.2],[414,2849,109,94,67.1,73.8],[122,1425,110,123,50.6,91.2],[0,1554,101,118,49.9,98.4],[524,2849,108,94,66.8,73.2],[0,1788,127,112,74.7,85.9],[0,2445,117,103,75.4,87.6],[788,2232,117,105,74.4,87.6],[0,2014,132,109,78.9,96.7],[633,2849,100,94,45.8,87.0],[628,2651,142,97,59.4,87.6],[0,2124,137,107,58.5,88.8],[371,2549,166,100,70.2,87.0],[359,1901,193,110,85.5,94.2],[538,2549,113,100,56.5,91.2],[0,2549,137,101,49.6,93.6],[652,2549,112,100,51.6,88.8],[118,2445,116,103,58.5,88.8],[771,2651,132,97,65.9,90.0],[0,2945,131,92,64.9,87.0],[235,2445,115,103,56.7,88.8]],"strong":[[688,2445,110,102,50.9,95.4],[749,2124,108,106,49.9,96.0],[515,2014,114,108,51.8,95.4],[371,1425,107,121,50.7,103.4],[414,1554,94,115,47.7,95.4],[128,1788,87,112,43.9,87.7],[152,1901,90,111,37.0,93.0],[476,1673,88,113,42.8,90.6],[713,1425,96,119,48.1,99.0],[351,2445,110,103,50.9,96.0],[844,2751,112,95,52.5,88.8],[858,2124,104,106,49.5,101.4],[326,2751,109,96,52.0,90.0],[906,2232,107,105,50.6,99.6],[904,2651,112,97,54.4,91.1],[462,2445,111,103,51.2,96.0],[0,2849,112,95,52.8,88.8],[138,2124,104,107,50.0,101.4],[436,2751,109,96,51.9,90.0],[272,2339,137,104,30.5,96.6],[0,2339,107,105,50.5,99.0],[0,2751,112,97,54.2,91.0],[0,2232,143,106,61.6,100.2],[144,2232,143,106,61.5,100.2],[216,1788,115,112,53.7,99.0],[133,2014,135,109,46.4,102.6],[138,2549,118,101,58.3,94.8],[565,1673,122,113,50.9,106.2],[243,1901,115,111,53.6,98.4],[269,2014,134,109,46.0,102.0],[288,2232,119,106,57.3,98.4],[233,1425,137,122,57.5,100.8],[113,2751,111,97,32.3,91.2],[410,2339,104,104,57.3,97.8],[916,2945,104,87,58.1,82.2],[108,2339,163,105,63.0,98.4],[810,1425,115,119,48.0,95.8],[332,1788,106,112,47.3,87.6],[815,2945,100,88,57.5,83.4],[765,2549,99,100,50.1,94.2],[113,2849,98,95,48.5,88.2],[865,2549,101,100,48.4,93.6],[225,2751,100,97,52.8,90.0],[799,2445,104,102,55.7,91.8],[404,2014,110,109,54.5,92.9],[104,2651,104,99,42.6,85.8],[574,2445,113,103,72.8,81.0],[0,1425,121,128,57.3,97.2],[479,1425,104,121,54.3,99.5],[584,1425,128,120,79.7,96.6],[553,1901,126,110,81.2,94.2],[439,1788,126,112,81.4,93.6],[509,1554,134,115,84.0,94.2],[644,1554,133,115,58.3,100.2],[778,1554,133,115,72.5,100.2],[408,2232,181,106,88.8,99.6],[243,2124,181,107,91.1,101.4],[425,2124,215,107,106.0,102.0],[688,1673,224,113,114.4,105.6],[566,1788,223,112,112.3,103.8],[790,1788,115,112,53.7,99.0],[680,1901,123,110,62.0,94.8],[0,1901,151,112,75.5,105.0],[630,2014,143,108,72.1,102.0],[804,1901,122,110,60.3,95.4]],"barata2":[[0,233,176,210,68.3,205.2],[522,444,176,205,68.6,201.0],[706,651,176,202,68.9,197.4],[177,857,170,200,66.7,195.6],[268,0,176,214,68.2,208.2],[622,0,176,212,69.4,206.4],[699,444,174,205,69.1,201.0],[696,233,175,206,69.4,202.2],[354,233,170,208,66.2,203.4],[0,651,176,205,69.9,200.4],[0,444,172,206,66.8,201.6],[0,0,133,232,63.0,227.4],[519,857,151,195,69.2,190.8],[554,1249,217,158,107.9,151.8],[463,1060,180,185,83.8,176.4],[825,1060,182,175,90.8,164.4],[823,857,166,188,82.0,180.0],[182,1249,185,168,87.5,162.6],[167,1060,147,186,76.3,180.0]],"barata":[[177,233,176,210,68.2,205.2],[177,651,176,205,68.8,201.0],[0,857,176,202,69.0,197.4],[348,857,170,200,66.6,195.6],[445,0,176,214,68.3,208.2],[799,0,176,212,69.3,206.4],[354,651,174,205,69.1,201.0],[173,444,175,206,69.3,202.2],[525,233,170,208,66.1,203.4],[529,651,176,205,70.1,200.4],[349,444,172,206,66.9,201.6],[134,0,133,232,63.0,227.4],[671,857,151,195,69.3,190.8],[772,1249,217,158,106.3,151.8],[644,1060,180,185,84.5,176.4],[0,1249,181,175,90.4,164.4],[0,1060,166,188,81.8,180.0],[368,1249,185,168,87.6,162.6],[315,1060,147,186,76.2,180.0]]};
 
 const SPR_IMG=new Image();SPR_IMG.src=SPR_SRC;
-/* THE FRUTAS COME OUT OF THE MAIN GAME'S 9x5 PACKS, cut by
+/* TIME SABOROSA COMES OUT OF THE MAIN GAME'S 9x5 PACKS, cut by
    tools/build-hoops-frutas.py. Row 2 of those packs is the side-on facing and
    the nine frames below ARE its nine columns, so a frame index here is a POSE
    INDEX in the source art and stays readable against beatemup-dungeon's
@@ -768,7 +855,7 @@ const SPR_IMG=new Image();SPR_IMG.src=SPR_SRC;
    340KB of this file and doubling that buys nothing. drawSprite already refuses
    to draw a sheet that has not loaded, so arriving late is handled. */
 const FRU_IMG=new Image();FRU_IMG.src='../assets-v2/hoops-dungeon/hoops-frutas.png';
-/* ⚠️ THE ESPETOS POINT STRAIGHT AT THE BEAT 'EM UP's OWN ATLASES. Not a copy
+/* ⚠️ DA RUA DE TRÁS POINT STRAIGHT AT THE BEAT 'EM UP's OWN ATLASES. Not a copy
    under assets-v2/hoops-dungeon -- the files themselves. Both hedgehogs were cut
    by tools/build-beat-enemy-defs.py, whose numbers are hard won (`bodyMinRun` 80
    on both, because a ball of spikes hangs its lowest spine 39px BELOW its feet
@@ -973,7 +1060,7 @@ Object.assign(SPR_FLIP,{"espeto":1,"charutobi":1});
 /* ⚠️ A PER-PACK DRAW SCALE, AND THE ONE EXCEPTION TO "ART AS DRAWN" IN THIS FILE.
    Every other pack is drawn at the single SPR_UNIT precisely so the sheets keep
    their real size ratio -- the roaches being twice a coconut is a fact about the
-   drawings, not a bug. The ESPETOS are scaled because the user looked at them and
+   drawings, not a bug. The hedgehogs are scaled because the user looked at them and
    said the team was too big: at the art's own size they stand 66 and 61 world
    units against a coconut's 50.
 
@@ -1012,7 +1099,7 @@ const ANIM={
  barata2:{idle:[0,1,2,3,4,5],run:[0,1,2,3,4,5],air:[11,12],dunk:[13],hang:[11],swipe:[7],shove:[10],down:[14,15],flex:[11,12]},
  barata: {idle:[0,1,2,3,4,5],run:[0,1,2,3,4,5],air:[11,12],dunk:[13],hang:[11],swipe:[7],shove:[10],down:[14,15],flex:[11,12]}};
 ANIM.barata2.runRate=ANIM.barata.runRate=.8;
-/* ⚠️ THE FRUTAS HAVE NO LEGS AND THEREFORE NO RUN CYCLE. Their pack is nine
+/* ⚠️ THE SABOROSA FRUIT HAVE NO LEGS AND THEREFORE NO RUN CYCLE. Their pack is nine
    poses, not an animation, and the main game walks them on a single frame
    (beatemup-dungeon CONFIG.POSE: `walk:[0]`). A legless fruit cannot be made to
    take steps, so the run here is BUILT OUT OF BODY HEIGHT: the nine poses come
@@ -1037,7 +1124,7 @@ ANIM.laranja=ANIM.berinjela={
    half again as fast as a coconut runs. .9 lands the CYCLE rate on the
    coconut's. Your eye decides whether a fruit should bound faster than that. */
 ANIM.laranja.runRate=.9;
-/* ⚠️ THE ESPETOS ARE THE FIRST PACKS HERE WITH A DRAWN WALK **AND** A DRAWN
+/* ⚠️ DA RUA DE TRÁS ARE THE FIRST PACKS HERE WITH A DRAWN WALK **AND** A DRAWN
    JUMP, so almost nothing has to be invented for them -- `run` is their own
    six-frame walk row and `airArc` is their own jump row. Frame numbers are
    indices into the beat 'em up's cut; the names below are its animation names.
@@ -1743,11 +1830,32 @@ function txt(s,x,y,size,col,align='left',outline=true){
  if(outline){ctx.lineWidth=Math.max(2,size/4);ctx.strokeStyle='#000';ctx.lineJoin='round';ctx.strokeText(s,x,y)}
  ctx.fillStyle=col;ctx.fillText(s,x,y);
 }
+/* DRAW IT AT `size`, OR AT WHATEVER SMALLER SIZE ACTUALLY FITS `maxW`. Measured
+   rather than counted, because the glyph advance is not the nominal size -- a
+   13-character name at 8px needs 104px by arithmetic and more than that in
+   practice, which is exactly how the scoreboard came to overlap itself. */
+function txtFit(s,x,y,size,col,align,maxW){
+ let sz=size;
+ const face=v=>(Math.max(1,Math.round(v*VIEW))/VIEW)+'px "Press Start 2P", monospace';
+ while(sz>4){ctx.font=face(sz);if(ctx.measureText(s).width<=maxW)break;sz-=.5}
+ txt(s,x,y,sz,col,align);
+}
 const fmt=t=>{t=Math.ceil(t);return(t/60|0)+':'+String(t%60).padStart(2,'0')};
 function drawHUD(){
  ctx.fillStyle='rgba(8,4,18,.78)';ctx.fillRect(0,0,W,24);
+ /* ⚠️ A TEAM NAME NO LONGER GETS A FIXED SIZE. The names were COCONUTS and
+    FRUTAS when this was written; they are DA RUA DE TRÁS and DONOS DA BOLA now,
+    and at a flat 8px the second one ran straight through the score -- it drew as
+    `DONOS DA BOL` with the 0 sitting on top of the L. The slot is NOT the 112px
+    from the edge to the score's anchor either: the score is 16px type anchored
+    AT 118, so it eats back toward the name by however wide it currently is, and
+    that changes the moment anyone scores ten points. So the width is measured,
+    both parts of it, and the name shrinks to whatever is actually left. */
  [0,1].forEach(t=>{const T=TEAMS[t],L=t===0,x=L?6:W-6;
-  txt(T.name,x,4,8,T.hud,L?'left':'right');txt(String(SC[t]),L?118:W-118,3,16,'#fff',L?'right':'left');
+  const sc=String(SC[t]);
+  txt(sc,L?118:W-118,3,16,'#fff',L?'right':'left');          // sets ctx.font to the 16px face
+  const avail=118-ctx.measureText(sc).width-10;
+  txtFit(T.name,x,4,8,T.hud,L?'left':'right',avail);
   P.filter(p=>p.team===t).forEach((p,i)=>{const bx=L?6+i*44:W-46-i*44;
    ctx.fillStyle='#000';ctx.fillRect(bx,15,40,5);ctx.fillStyle=p.fire?'#ff7a1a':p.turbo>30?'#3fdc5a':'#e0a92f';ctx.fillRect(bx+1,16,Math.round(38*(p.fire?1:p.turbo/100)),3)})});
  const qs=quarter>4?'OT':'Q'+quarter;
@@ -1926,7 +2034,9 @@ function render(){
 // ================= LOOP =================
 let last=performance.now();
 function loop(now){const dt=Math.max(0,Math.min(.033,(now-last)/1000));last=now;
- if(!paused){time+=dt;update(dt)}render();requestAnimationFrame(loop)}
+ if(!paused){time+=dt;update(dt)}
+ playMusic(musicForScene());
+ render();requestAnimationFrame(loop)}
 tipoff(0);
 requestAnimationFrame(loop);
 }

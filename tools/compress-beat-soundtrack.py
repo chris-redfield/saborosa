@@ -127,8 +127,28 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+# Defaults are the beat 'em up's, unchanged. --src/--out point the same pipeline
+# at another game's masters rather than forking 300 lines of loudness reasoning
+# per game; BASQUETITO's six tracks are the first other caller.
 OUT_DIR = os.path.join(ROOT, 'assets-v2', 'beatemup-dungeon', 'soundtrack')
 SRC_DIR = os.path.join(OUT_DIR, 'originals')
+
+
+def slugify(name):
+    """`Game 1  .m4a` -> `game-1`. Only used with --slug.
+
+    ⚠️ THE SLUG IS STILL THE SONG'S NAME, NOT ITS JOB. What a track is FOR --
+    arena three, the select screen, the ending -- is a mapping the game owns and
+    changes; naming the file after the role bakes today's running order into an
+    asset. Same rule the beat 'em up learned with MUSIC_LOOP."""
+    base = os.path.splitext(name)[0].lower()
+    # ⚠️ A DIGIT ALWAYS GETS ITS OWN HYPHEN. The masters are typed by hand and
+    # the spacing wanders -- `Game 1  `, `Game2`, `Game3 `, `Game 4 ` -- which
+    # slugs to game-1 / game2 / game3 / game-4 and leaves the set looking like
+    # two different naming schemes. Splitting letters from digits makes the
+    # numbering a rule rather than a transcription of someone's spacebar.
+    base = re.sub(r'(?<=[a-z])(?=\d)', '-', base)
+    return re.sub(r'[^a-z0-9]+', '-', base).strip('-')
 
 # EBU R128 target. See the header: -16 LUFS is where the music already in the
 # game sits, and the -1.5 dBTP ceiling is what takes the three tracks that were
@@ -183,10 +203,18 @@ def main():
     ap.add_argument('--ogg', action='store_true',
                     help='Encode Ogg Vorbis instead of MP3 — smaller, and gapless '
                          'for a bed that has to loop invisibly.')
+    ap.add_argument('--src', help='folder of masters (default: the beat em up\'s)')
+    ap.add_argument('--out', help='folder to write into (default: the beat em up\'s)')
+    ap.add_argument('--slug', action='store_true',
+                    help='rewrite output names as lowercase-hyphen slugs')
     ap.add_argument('--dry-run', action='store_true',
                     help='Report what would happen and write nothing.')
     args = ap.parse_args()
 
+    global SRC_DIR, OUT_DIR
+    if args.src: SRC_DIR = os.path.abspath(args.src)
+    if args.out: OUT_DIR = os.path.abspath(args.out)
+    os.makedirs(OUT_DIR, exist_ok=True)
     if not os.path.isdir(SRC_DIR):
         sys.exit(f'no masters at {SRC_DIR}\n'
                  f'  the 320 kbps originals live there; this never encodes in place.')
@@ -215,7 +243,8 @@ def main():
 
     for name in songs:
         src = os.path.join(SRC_DIR, name)
-        dst = os.path.join(OUT_DIR, os.path.splitext(name)[0] + ext)
+        stem = slugify(name) if args.slug else os.path.splitext(name)[0]
+        dst = os.path.join(OUT_DIR, stem + ext)
         size_in = os.path.getsize(src)
         total_in += size_in
 
@@ -243,7 +272,12 @@ def main():
         # ⚠️ loudnorm RESAMPLES TO 192 kHz internally, so the rate is forced back
         # here. Without it the encoder is handed 192k and the MP3 is either
         # rejected or written at a sample rate nothing in the game expects.
-        r = subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', src,
+        # ⚠️ `-vn` DROPS THE COVER ART, and it is not cosmetic. Every one of
+        # BASQUETITO's six .m4a masters carries an mjpeg stream alongside the
+        # audio; without this ffmpeg's default stream selection copies it into
+        # the MP3 as an APIC frame, so the game ships a picture nothing can ever
+        # display, once per track.
+        r = subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', src, '-vn',
                             '-af', af, '-ar', '44100',
                             *codec, '-map_metadata', '0', tmp],
                            stderr=subprocess.PIPE)

@@ -14,3 +14,8 @@ flying-dungeon/flying-dungeon-itch.zip
 # churns ~4MB on every build.
 beatemup-dungeon/dist/
 beatemup-dungeon/beatemup-dungeon-itch.zip
+
+# BASQUETITO music masters: 260 kbps AAC exports, 35MB, each with a cover-art
+# stream riding along. Only the normalised 128k MP3s beside them are committed;
+# re-make those with tools/compress-beat-soundtrack.py --src .../originals --out ... --slug
+assets-v2/hoops-dungeon/sound/originals/
