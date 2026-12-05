@@ -1107,9 +1107,16 @@ const VERMIN=SRC.vermin.map(u=>{const i=new Image();i.src=u;return i});
 const SAB_LOGO=new Image();SAB_LOGO.src=SRC.logo;
 const SPLASH={holdMs:3000,armMs:250,fadeInMs:400,fadeOutMs:600,frameMs:105,wRel:.52,yRel:.5};
 // pasted from assets-v2/hoops-dungeon/hoops-front.js -- regenerate, do not hand-edit
-// [sx,sy,w,h] per line, cut at ONE scale (0.500 of the master)
-const FRONT_META={"logo":[2,2,976,750],"inicio":[2,1309,368,90],"jogar":[372,1309,345,90],"opcoes":[719,1309,340,88],"cursor":[864,1401,60,68],"modoDeJogo":[2,1011,662,102],"mode1v2p":[2,904,458,105],"mode1vcom":[2,1115,494,96],"mode2vcom":[462,904,516,105],"escolhaTime":[2,1401,860,88],"escolhaArena":[2,1213,1064,94],"jogarDeNovo":[2,754,920,148]};
-const MENU_CAP=20, FRONT_UNIT=MENU_CAP/FRONT_META.inicio[3];
+// [sx,sy,w,h,bodyTop,bodyH]; bodyTop/bodyH locate the LETTER BODY inside the
+// frame. Regenerate with tools/build-hoops-front.py, do not hand-edit.
+const FRONT_META={"logo":[2,2,976,756,1,750],"inicio":[344,912,368,110,18,90],"jogar":[2,1451,345,96,1,90],"opcoes":[2,912,340,116,2,88],"cursor":[864,1549,60,85,4,68],"modoDeJogo":[2,1141,662,105,0,102],"mode1v2p":[2,1030,458,109,2,105],"mode1vcom":[2,1248,494,101,2,96],"mode2vcom":[462,1030,516,108,2,105],"escolhaTime":[2,1549,860,94,2,88],"escolhaArena":[2,1351,1064,98,2,94],"jogarDeNovo":[2,760,920,150,1,148]};
+/* ⚠️ THE UNIT IS PINNED TO THE BODY HEIGHT, NOT THE FRAME HEIGHT. The frames
+   carry their accents now -- INÍCIO's acute, OPÇÕES' cedilla -- so `inicio` is
+   110px of frame around 90px of letters. Dividing by the frame would shrink the
+   whole front end by a fifth the moment an accent was given back, and the
+   number would move again on the next re-cut. MENU_CAP means what it says: a
+   menu line's LETTERS are 20px tall. */
+const MENU_CAP=20, FRONT_UNIT=MENU_CAP/FRONT_META.inicio[5];
 /* Draw one line of the pack. `cy` is its TOP, `sc` multiplies the pack unit --
    used only by the logo, which is the same frame seen at two sizes as it moves
    from the splash to the menu, not a second cut of it. Returns the drawn width
@@ -1122,7 +1129,12 @@ function drawWord(name,cx,cy,sc,align){
  const k=FRONT_UNIT*(sc||1),w=f[2]*k,h=f[3]*k,
        x=align==='left'?cx:align==='right'?cx-w:cx-w*.5;
  ctx.imageSmoothingEnabled=true;
- ctx.drawImage(FRONT_IMG,f[0],f[1],f[2],f[3],x,cy,w,h);
+ /* ⚠️ `cy` IS THE TOP OF THE LETTERS, NOT THE TOP OF THE FRAME. The frames now
+    include whatever accent each word carries, and they carry different ones --
+    so drawing them all at the same frame top would stagger a menu by the size
+    of its own diacritics. f[4] is where the letter body starts inside the
+    frame; back it off and every caller keeps the layout it already had. */
+ ctx.drawImage(FRONT_IMG,f[0],f[1],f[2],f[3],x,cy-f[4]*k,w,h);
  return w;
 }
 /* ================= THE LETTERED WORDS (texto-02 and texto-04) =================
@@ -1272,6 +1284,8 @@ const MODES=[{art:'mode1vcom',m:1},{art:'mode1v2p',m:2},{art:'mode2vcom',m:3}];
 /* WHERE THE LISTS SIT. Tops, not centres, because drawWord takes a top -- the
    lines are drawn at different heights and centring them would make the PITCH
    lie about the spacing. */
+/* The dark band behind the scoreboard: 0 is off, .78 is how it shipped. */
+const HUD_STRIP=0;
 const MENU_TOP=126,MENU_PITCH=27,MODE_HEAD=30,MODE_TOP=96,MODE_PITCH=32,CURSOR_GAP=5;
 const fadeBlink=()=>(time*2|0)%2===0;
 /* THE END OF A RUN. The drawn pieces are the logo and JOGAR DE NOVO?, both cut
@@ -2312,7 +2326,13 @@ function drawName(T,x,y,u,align){
 const txtW=(s,size)=>{ctx.font=(Math.max(1,Math.round(size*VIEW))/VIEW)+'px "Press Start 2P", monospace';return ctx.measureText(s).width};
 const fmt=t=>{t=Math.ceil(t);return(t/60|0)+':'+String(t%60).padStart(2,'0')};
 function drawHUD(){
- ctx.fillStyle='rgba(8,4,18,.78)';ctx.fillRect(0,0,W,24);
+ /* ⚠️ THE STRIP IS OFF, AND IT IS ONE NUMBER TO BRING BACK. Turned off
+    2026-12-05 to see the court behind the scoreboard; set HUD_STRIP to .78 to
+    restore it exactly as it was, or anything between for a lighter wash. 0 is
+    off. Everything in the HUD has a black outline of its own (txt strokes, and
+    the drawn lettering is inked), so the readout survives without it -- that is
+    what makes this safe to try rather than a redesign. */
+ if(HUD_STRIP>0){ctx.fillStyle='rgba(8,4,18,'+HUD_STRIP+')';ctx.fillRect(0,0,W,24)}
  /* ⚠️ A TEAM NAME NO LONGER GETS A FIXED SIZE. The names were COCONUTS and
     FRUTAS when this was written; they are DA RUA DE TRÁS and DONOS DA BOLA now,
     and at a flat 8px the second one ran straight through the score -- it drew as
@@ -2553,7 +2573,12 @@ function render(){
    if(on)drawWord('cursor',W/2-w*.5-CURSOR_GAP,y+2,1,'right');
    ctx.restore();
   });
-  txt('[1-4] TEAM',W/2,208,5,'#7de0ff','center');
+  /* ⚠️ THE KEYS STILL WORK -- only the caption is gone. 1-4 still pick the
+     side on this screen (see the number-key branch in the input handler); the
+     blue `[1-4] TEAM` line that advertised it was removed 2026-12-05 because
+     it was the last piece of typed UI left on a screen that is otherwise all
+     drawn lettering. If the shortcut ever needs announcing again, it wants a
+     drawn word, not this line back. */
  }else if(scene==='modes'){
   drawWord('modoDeJogo',W/2,MODE_HEAD);
   MODES.forEach((it,i)=>{

@@ -123,6 +123,48 @@ def main():
         sys.exit('expected %d lines, the sheet gave %d bands %r -- re-read it before cutting'
                  % (len(LINES), len(merged), merged))
 
+    # ⚠️ ROW_THR FINDS THE LINES. IT MUST NOT DECIDE WHERE ONE ENDS.
+    # It was doing both, and the second job it did badly: a row needs 60 ink
+    # pixels to count, and the thin extremities of this lettering do not reach
+    # that. The acute of INÍCIO, the cedilla of OPÇÕES, the tilde of the Õ and
+    # the point of the red cursor all sit on rows of 10-50 px, so the band began
+    # BELOW the accent and ended ABOVE the cedilla -- and `tight` then cropped to
+    # the band, which is why those glyphs arrived chopped top and bottom. 187
+    # rows of this sheet were being discarded that way.
+    # So the lines are now GROWN BACK to the ink that is actually theirs: each
+    # reaches out over every row with any ink at all, and where two lines reach
+    # for the same rows the boundary is the EMPTIEST ROW BETWEEN THEM -- the
+    # middle of the blank run when there is one, the thinnest row when the two
+    # lines touch (one pair on this sheet does). A threshold may say "a line
+    # starts here"; only the ink may say "and it ends here".
+    prof = ink.sum(1)
+    H = len(prof)
+    split = []
+    for i in range(len(merged) - 1):
+        lo, hi = merged[i][1], merged[i + 1][0]
+        gap = prof[lo + 1:hi]
+        if len(gap) == 0:
+            split.append(lo)
+        elif gap.min() == 0:
+            z = np.nonzero(gap == 0)[0]
+            split.append(lo + 1 + int(z[len(z) // 2]))
+        else:
+            split.append(lo + 1 + int(np.argmin(gap)))
+            print('  note: %s and %s are not separated by a blank row; split at '
+                  'the thinnest (%d px of ink)'
+                  % (LINES[i], LINES[i + 1], gap.min()))
+    cores = [list(b) for b in merged]     # the letter BODIES, before growing
+    grown = []
+    for i, b in enumerate(merged):
+        y0 = 0 if i == 0 else split[i - 1] + 1
+        y1 = H - 1 if i == len(merged) - 1 else split[i]
+        grown.append([min(y0, b[0]), max(y1, b[1])])
+        gu, gd = b[0] - grown[-1][0], grown[-1][1] - b[1]
+        if gu or gd:
+            print('  %-13s band %d-%d grew %+d up %+d down'
+                  % (LINES[i], b[0], b[1], gu, gd))
+    merged = grown
+
     R, G, B = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     red = (al > 40) & (R > 150) & (R - G > 60) & (R - B > 60)
 
@@ -132,8 +174,16 @@ def main():
         if not len(xs): return None
         return (int(xs.min()), int(y0 + ys.min()), int(xs.max()), int(y0 + ys.max()))
 
-    crops = []          # (name, x0, y0, x1, y1)
-    for name, (y0, y1) in zip(LINES, merged):
+    # ⚠️ EACH FRAME NOW CARRIES WHERE ITS LETTER BODY IS, and it has to.
+    # Growing the bands gave every word back its accents -- but a DIFFERENT
+    # amount each: INÍCIO gained an acute above, OPÇÕES a tilde above AND a
+    # cedilla below, JOGAR almost nothing. Top-aligning those frames would have
+    # staggered the three menu lines by the size of their own accents, which is
+    # a new bug traded for the old one. So the body rows travel with the frame
+    # and drawWord lines the BODY up with `cy`: the accent hangs above it, the
+    # cedilla below, and the layout does not know they exist.
+    crops = []          # (name, x0, y0, x1, y1, body_y0, body_y1)
+    for name, (y0, y1), core in zip(LINES, merged, cores):
         if name == 'jogar':
             # the cursor is the red on this row; the word is everything else
             cur = tight(red, y0, y1)
@@ -148,20 +198,34 @@ def main():
             while lo > 0 and cols[lo - 1] > 0: lo -= 1
             hi = cur[2]
             while hi < len(cols) - 1 and cols[hi + 1] > 0: hi += 1
+            # ⚠️ AND THE SAME IS TRUE DOWNWARDS, which the sideways growth above
+            # made easy to miss: `cur` is the bbox of the RED, and the red is the
+            # FILL. Keeping its y range cropped the black outline off the top and
+            # bottom of the triangle -- the point and the base both came away
+            # flat. Once the columns are known, the cursor's rows are simply
+            # every row of INK in those columns.
+            crows = np.nonzero(ink[y0:y1 + 1, lo:hi + 1].sum(1))[0]
+            cy0, cy1 = y0 + int(crows.min()), y0 + int(crows.max())
             word = ink.copy(); word[:, :hi + 1] = False
             w = tight(word, y0, y1)
-            crops.append(('cursor', lo, cur[1], hi, cur[3]))
-            crops.append(('jogar', *w))
+            # The cursor's body is its RED, which is where it used to be cut to
+            # -- so it stays put on screen and the outline grows around it.
+            crops.append(('cursor', lo, cy0, hi, cy1, cur[1], cur[3]))
+            crops.append(('jogar', *w, max(core[0], w[1]), min(core[1], w[3])))
         else:
-            crops.append((name, *tight(ink, y0, y1)))
+            t = tight(ink, y0, y1)
+            crops.append((name, *t, max(core[0], t[1]), min(core[1], t[3])))
 
     k = a.cut
-    tiles = []
-    for name, x0, y0, x1, y1 in crops:
+    tiles, body = [], {}
+    for name, x0, y0, x1, y1, b0, b1 in crops:
         w, h = x1 - x0 + 1, y1 - y0 + 1
         tiles.append((name, resize_rgba(Image.fromarray(arr[y0:y1 + 1, x0:x1 + 1]),
                                         (max(1, round(w * k)), max(1, round(h * k))))))
-        print('  %-13s %5d x %-5d -> %4d x %-4d' % (name, w, h, tiles[-1][1].size[0], tiles[-1][1].size[1]))
+        body[name] = [round((b0 - y0) * k), round((b1 - b0 + 1) * k)]
+        print('  %-13s %5d x %-5d -> %4d x %-4d   body +%d, %d tall'
+              % (name, w, h, tiles[-1][1].size[0], tiles[-1][1].size[1],
+                 body[name][0], body[name][1]))
 
     # shelf-pack: widest first, into a sheet as wide as the widest tile
     tiles.sort(key=lambda t: -t[1].size[1])
@@ -170,7 +234,7 @@ def main():
     for name, t in tiles:
         w, h = t.size
         if x + w + PAD > SW: x = PAD; y += rowh + PAD; rowh = 0
-        meta[name] = [x, y, w, h]
+        meta[name] = [x, y, w, h] + body[name]
         x += w + PAD; rowh = max(rowh, h)
     SH = y + rowh + PAD
     sheet = Image.new('RGBA', (SW, SH), (0, 0, 0, 0))
@@ -187,7 +251,10 @@ def main():
                      'escolhaArena', 'jogarDeNovo'])
     open(OUT_JS, 'w').write(
         '// generated by tools/build-hoops-front.py -- do not hand-edit\n'
-        '// [sx,sy,w,h] per line, cut at ONE scale (%.3f of the master)\n'
+        '// [sx,sy,w,h,bodyTop,bodyH] per line, cut at ONE scale (%.3f of the\n'
+        '// master). bodyTop/bodyH locate the LETTER BODY inside the frame, so a\n'
+        '// word lines up on its letters and not on whatever accent it happens to\n'
+        '// carry. drawWord draws at cy - bodyTop.\n'
         'const FRONT_META={%s};\n' % (k, body))
     print('wrote', OUT_JS)
 
