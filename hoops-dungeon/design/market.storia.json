@@ -5,13 +5,12 @@
     "plannedPrice": 4.99,
     "keywords": [
       "arcade basketball",
-      "basketball",
-      "street basketball",
-      "NBA Jam",
-      "2v2 sports",
-      "local multiplayer sports",
       "arcade sports",
-      "pixel sports game"
+      "party sports",
+      "local multiplayer",
+      "2v2 basketball",
+      "sports minigames",
+      "crossover roster"
     ],
     "reviewMultiplier": 30
   },
@@ -228,6 +227,77 @@
       "includedBy": "agent"
     },
     {
+      "appId": 1431040,
+      "name": "Golazo! Soccer League",
+      "releaseDate": "2020-11-02",
+      "priceUsd": 8.99,
+      "totalReviews": 242,
+      "positiveRatio": 0.8057851239669421,
+      "tags": [
+        "Sports",
+        "Casual",
+        "Arcade",
+        "e-sports",
+        "3D",
+        "Cartoon",
+        "Cartoony",
+        "Colorful",
+        "Minimalist",
+        "PvP",
+        "Physics",
+        "Co-op"
+      ],
+      "estUnits": 7260,
+      "estGrossUsd": 48950.55,
+      "source": "steam",
+      "includedBy": "human"
+    },
+    {
+      "appId": 429330,
+      "name": "Stikbold! A Dodgeball Adventure DELUXE",
+      "releaseDate": "2016-04-01",
+      "priceUsd": 9.99,
+      "totalReviews": 487,
+      "positiveRatio": 0.8870636550308009,
+      "tags": [
+        "Action",
+        "Sports",
+        "Indie",
+        "Funny",
+        "Colorful",
+        "Local Multiplayer",
+        "Local Co-Op",
+        "Family Friendly",
+        "Multiplayer",
+        "4 Player Local",
+        "Physics",
+        "Competitive"
+      ],
+      "estUnits": 14610,
+      "estGrossUsd": 109465.42,
+      "source": "steam",
+      "includedBy": "human"
+    },
+    {
+      "appId": 529440,
+      "name": "Behold the Kickmen",
+      "releaseDate": "2017-07-20",
+      "priceUsd": 3.99,
+      "totalReviews": 525,
+      "positiveRatio": 0.7752380952380953,
+      "tags": [
+        "Action",
+        "Sports",
+        "Indie",
+        "Casual",
+        "Football (Soccer)"
+      ],
+      "estUnits": 15750,
+      "estGrossUsd": 47131.88,
+      "source": "steam",
+      "includedBy": "human"
+    },
+    {
       "appId": 4095020,
       "name": "Midnight Hoops",
       "releaseDate": "2026-04-22",
@@ -243,7 +313,8 @@
       "estUnits": 9150,
       "estGrossUsd": 23950.13,
       "source": "steam",
-      "includedBy": "human"
+      "includedBy": "human",
+      "excluded": true
     },
     {
       "appId": 1557720,
@@ -303,41 +374,131 @@
       "excluded": true
     },
     {
-      "appId": 291330,
-      "name": "Final Slam 2",
-      "releaseDate": "2014-06-12",
-      "priceUsd": 3.99,
-      "totalReviews": 469,
-      "positiveRatio": 0.232409381663113,
+      "appId": 818210,
+      "name": "Indie Pogo",
+      "releaseDate": "2018-07-10",
+      "priceUsd": 14.99,
+      "totalReviews": 344,
+      "positiveRatio": 0.8343023255813954,
       "tags": [
-        "Action",
-        "Casual",
         "Indie",
-        "Sports"
+        "Action",
+        "Fighting",
+        "Pixel Graphics",
+        "2D",
+        "Platformer",
+        "Multiplayer",
+        "Singleplayer",
+        "Great Soundtrack",
+        "2D Fighter",
+        "Local Multiplayer"
       ],
-      "estUnits": 14070,
-      "estGrossUsd": 42104.48,
+      "estUnits": 10320,
+      "estGrossUsd": 116022.6,
+      "source": "steam",
+      "includedBy": "agent",
+      "excluded": true
+    },
+    {
+      "appId": 1420350,
+      "name": "Fraymakers",
+      "releaseDate": "2023-01-18",
+      "priceUsd": 19.99,
+      "totalReviews": 1622,
+      "positiveRatio": 0.8082614056720099,
+      "tags": [
+        "Indie",
+        "Fighting",
+        "2D Fighter",
+        "Multiplayer",
+        "Action",
+        "Pixel Graphics",
+        "Games Workshop",
+        "Character Customization",
+        "Local Multiplayer",
+        "PvP",
+        "2D",
+        "Competitive",
+        "Adventure",
+        "Early Access"
+      ],
+      "estUnits": 48660,
+      "estGrossUsd": 729535.05,
+      "source": "steam",
+      "includedBy": "agent",
+      "excluded": true
+    },
+    {
+      "appId": 674940,
+      "name": "Stick Fight: The Game",
+      "releaseDate": "2017-09-28",
+      "priceUsd": 4.99,
+      "totalReviews": 125646,
+      "positiveRatio": 0.9347770720914315,
+      "tags": [
+        "Multiplayer",
+        "Funny",
+        "Fighting",
+        "Local Multiplayer",
+        "Action",
+        "2D Fighter",
+        "4 Player Local",
+        "PvP",
+        "2D",
+        "Physics",
+        "Casual",
+        "Online Co-Op",
+        "Indie"
+      ],
+      "estUnits": 3769380,
+      "estGrossUsd": 14106904.65,
+      "source": "steam",
+      "includedBy": "agent",
+      "excluded": true
+    },
+    {
+      "appId": 1301520,
+      "name": "Wrestledunk Sports",
+      "releaseDate": "2021-08-20",
+      "priceUsd": 12.99,
+      "totalReviews": 35,
+      "positiveRatio": 0.8857142857142857,
+      "tags": [
+        "Sports",
+        "Indie",
+        "Action",
+        "PvP",
+        "Multiplayer",
+        "Local Co-Op",
+        "Online Co-Op",
+        "4 Player Local",
+        "Local Multiplayer",
+        "Co-op",
+        "Family Friendly"
+      ],
+      "estUnits": 1050,
+      "estGrossUsd": 10229.63,
       "source": "steam",
       "includedBy": "agent",
       "excluded": true
     }
   ],
   "aggregates": {
-    "medianGrossUsd": 6293.7,
-    "p25GrossUsd": 3255.98,
-    "p75GrossUsd": 23950.13,
-    "successRate": 0.4444444444444444,
-    "medianReviewScore": 0.88,
-    "recentReleases": 2
+    "medianGrossUsd": 13036.95,
+    "p25GrossUsd": 3593.93,
+    "p75GrossUsd": 47592.79,
+    "successRate": 0.5454545454545454,
+    "medianReviewScore": 0.8620689655172413,
+    "recentReleases": 1
   },
-  "verdict": "yellow",
+  "verdict": "green",
   "verdictReasons": [
-    "4 of 9 comparables (44%) reach the $10,000 goal.",
-    "Median estimated gross is $6,294, below the $10,000 goal.",
-    "Middle half of the niche earns $3,256–$23,950; the upper quartile is at or above the goal.",
-    "Median review score of the niche is 88% positive (80% is the bar for green).",
-    "2 of 9 comparables shipped in the last 24 months."
+    "6 of 11 comparables (55%) reach the $10,000 goal.",
+    "Median estimated gross is $13,037, at or above the $10,000 goal.",
+    "Middle half of the niche earns $3,594–$47,593; the upper quartile is at or above the goal.",
+    "Median review score of the niche is 86% positive (80% is the bar for green).",
+    "1 of 11 comparables shipped in the last 24 months."
   ],
   "gddHash": "7adb21045f5448d78cab6ef7c100bc6adec3b6e6379646d6089dbaf4b7486d15",
-  "collectedAt": "2026-12-05T03:00:37.921Z"
+  "collectedAt": "2026-12-06T16:24:05.955Z"
 }
